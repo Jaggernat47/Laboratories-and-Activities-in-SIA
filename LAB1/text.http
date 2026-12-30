@@ -1,0 +1,51 @@
+### 1. System Health Check
+GET http://localhost:3000/api/status
+
+### 2. Test Multiplication (15 * 5 = 75)
+POST http://localhost:3000/api/calculate
+Content-Type: application/json
+
+{
+  "num1": 15,
+  "num2": 5,
+  "operation": "multiply"
+}
+
+### 3. Test Division by Zero
+POST http://localhost:3000/api/calculate
+Content-Type: application/json
+
+{
+  "num1": 15,
+  "num2": 0,
+  "operation": "divide"
+}
+
+### 4. Test Modulo Extension (17 % 5 = 2)
+POST http://localhost:3000/api/calculate
+Content-Type: application/json
+
+{
+  "num1": 17,
+  "num2": 5,
+  "operation": "modulo"
+}
+
+### 5. Test Power Extension (2 ^ 8 = 256)
+POST http://localhost:3000/api/calculate
+Content-Type: application/json
+
+{
+  "num1": 2,
+  "num2": 8,
+  "operation": "power"
+}
+
+### 6. Test Square Root Extension (sqrt(144) = 12)
+POST http://localhost:3000/api/calculate
+Content-Type: application/json
+
+{
+  "num1": 144,
+  "operation": "square_root"
+}
