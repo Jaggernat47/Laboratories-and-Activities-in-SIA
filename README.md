@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
@@ -68,3 +69,12 @@ This section has moved here: [https://facebook.github.io/create-react-app/docs/d
 ### `npm run build` fails to minify
 
 This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+=======
+Hello Sir, this is are the finished laboratories for SIA
+
+the members in LAB5 and the GROUPLAB (since they are group activities) are:
+- Abesamis, Chrysgel
+- Vacunawa, Lanily
+- Alarcon, Fergus
+- Flores, Lorenzo
+>>>>>>> 1040829072f0988209a52a97c18c6170ba3bc388

@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "SIA Laboratory 4",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Register User",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\n  \"name\": \"Maria\",\n  \"email\": \"maria@lab.com\",\n  \"password\": \"user123\"\n}", "options": {"raw": {"language": "json"}}},
+        "url": "http://localhost:3000/api/register"
+      }
+    },
+    {
+      "name": "Register Admin",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\n  \"name\": \"Admin User\",\n  \"email\": \"admin@lab.com\",\n  \"password\": \"admin123\"\n}", "options": {"raw": {"language": "json"}}},
+        "url": "http://localhost:3000/api/register"
+      }
+    },
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {"mode": "raw", "raw": "{\n  \"email\": \"admin@lab.com\",\n  \"password\": \"admin123\"\n}", "options": {"raw": {"language": "json"}}},
+        "url": "http://localhost:3000/api/login"
+      }
+    },
+    {
+      "name": "Get Users Without Token",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3000/api/users"
+      }
+    },
+    {
+      "name": "Get Users With Token",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+        "url": "http://localhost:3000/api/users"
+      }
+    },
+    {
+      "name": "Delete User",
+      "request": {
+        "method": "DELETE",
+        "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+        "url": "http://localhost:3000/api/users/2"
+      }
+    },
+    {
+      "name": "Broadcast",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{token}}"}
+        ],
+        "body": {"mode": "raw", "raw": "{\n  \"message\": \"Welcome to the lab!\"\n}", "options": {"raw": {"language": "json"}}},
+        "url": "http://localhost:3000/api/broadcast"
+      }
+    },
+    {
+      "name": "Delete Announcement",
+      "request": {
+        "method": "DELETE",
+        "header": [{"key": "Authorization", "value": "Bearer {{token}}"}],
+        "url": "http://localhost:3000/api/announcements/1"
+      }
+    }
+  ]
+}

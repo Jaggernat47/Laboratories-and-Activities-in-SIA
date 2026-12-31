@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b2b">
+  <title>Grand Horizon | Hotel Operations</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Grand Horizon home">
+      <span class="brand-mark">GH</span>
+      <span><strong>Grand Horizon</strong><small>HOTEL OPERATIONS</small></span>
+    </a>
+    <div class="nav-label">WORKSPACE</div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard"><span>▦</span>Dashboard</button>
+      <button class="nav-item" data-view="bookings"><span>▤</span>Bookings</button>
+      <button class="nav-item" data-view="rooms"><span>▧</span>Rooms</button>
+      <button class="nav-item" data-view="pos"><span>◉</span>POS Terminal</button>
+      <button class="nav-item" data-view="mdm"><span>◈</span>MDM Hub</button>
+      <button class="nav-item" data-view="labs"><span>⌘</span>Advanced Labs</button>
+      <button class="nav-item" data-view="synclog"><span>⟲</span>Sync Log</button>
+    </nav>
+    <div class="sidebar-bottom"><span class="live-pulse"></span><span>Integration live</span><span class="event-count" id="syncCount">0 events</span></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow">GRAND HORIZON GROUP</div><h1 id="viewTitle">Dashboard</h1></div>
+      <div class="topbar-tools"><span id="clock" class="clock"></span><button class="button button-outline" id="resetButton">Reset lab data</button></div>
+    </header>
+
+    <div class="content">
+      <section class="view active" id="view-dashboard">
+        <div class="welcome"><div><span class="eyebrow light">PROPERTY OVERVIEW</span><h2>Good day. Here's your hotel at a glance.</h2><p>Two properties, three connected systems, one guest view.</p></div><span class="welcome-icon">GH</span></div>
+        <div class="metric-grid">
+          <article class="metric"><div class="metric-top"><span>Occupancy</span><span class="metric-icon blue">▧</span></div><strong id="kpiOccupancy">—</strong><small id="kpiOccupancySub">Loading rooms</small></article>
+          <article class="metric"><div class="metric-top"><span>Recognized revenue</span><span class="metric-icon green">$</span></div><strong id="kpiRevenue">—</strong><small>Bookings + room folios</small></article>
+          <article class="metric"><div class="metric-top"><span>Active reservations</span><span class="metric-icon gold">▤</span></div><strong id="kpiActive">—</strong><small>Reserved and checked-in</small></article>
+          <article class="metric"><div class="metric-top"><span>Today's movement</span><span class="metric-icon violet">↗</span></div><strong id="kpiTodayActivity">—</strong><small id="kpiTodaySub">Arrivals and departures</small></article>
+        </div>
+        <div class="dashboard-grid">
+          <article class="panel chart-panel"><div class="panel-heading"><div><h3>Revenue trend</h3><p>Reservation revenue · last 7 days</p></div><span class="tag">LIVE</span></div><div class="chart-area"><canvas id="revenueChart"></canvas></div></article>
+          <article class="panel chart-panel"><div class="panel-heading"><div><h3>Room inventory</h3><p>Current room status</p></div></div><div class="chart-area"><canvas id="roomChart"></canvas></div></article>
+          <article class="panel"><div class="panel-heading"><div><h3>Active reservations</h3><p>Next arrivals and in-house guests</p></div><button class="text-button" data-goto="bookings">View all →</button></div><div id="dashReservations" class="compact-table"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h3>Integration activity</h3><p>Latest events across connected systems</p></div><button class="text-button" data-goto="synclog">Full log →</button></div><div id="dashSyncEvents" class="event-list mini-events"></div></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-bookings">
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Create a reservation</h3><p>Availability is checked before the booking is saved.</p></div><span class="tag">PMS</span></div>
+          <form id="bookingForm" class="form">
+            <div class="form-grid three">
+              <label>Guest name<input id="bkGuestName" required placeholder="Full name"></label>
+              <label>Email<input id="bkEmail" type="email" placeholder="guest@email.com"></label>
+              <label>Phone<input id="bkPhone" type="tel" placeholder="0917-000-0000"></label>
+            </div>
+            <div class="form-grid four">
+              <label>Hotel<select id="bkHotel" required><option value="">Select hotel</option></select></label>
+              <label>Room<select id="bkRoom" required><option value="">Select hotel first</option></select></label>
+              <label>Check-in<input id="bkCheckIn" type="date" required></label>
+              <label>Check-out<input id="bkCheckOut" type="date" required></label>
+            </div>
+            <div class="form-footer"><span class="estimate" id="bookingEstimate"></span><button class="button button-primary" type="submit">Create reservation</button></div>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Reservations</h3><p>All stays across both properties</p></div><input id="bookingSearch" class="search" placeholder="Search guest or room"></div>
+          <div id="bookingsList" class="table-scroll"></div>
+        </article>
+      </section>
+
+      <section class="view" id="view-rooms">
+        <div class="filterbar">
+          <label>Property<select id="roomFilterHotel"><option value="">All properties</option></select></label>
+          <label>Status<select id="roomFilterStatus"><option value="">All statuses</option><option>Available</option><option>Reserved</option><option>Occupied</option></select></label>
+          <div class="legend"><span><i class="available"></i>Available</span><span><i class="reserved"></i>Reserved</span><span><i class="occupied"></i>Occupied</span></div>
+        </div>
+        <div id="roomGrid" class="room-grid"></div>
+      </section>
+
+      <section class="view" id="view-pos">
+        <div class="two-column">
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Post a guest charge</h3><p>POS charge is matched to a checked-in folio.</p></div><span class="tag">POS → PMS</span></div>
+            <form id="posForm" class="form">
+              <label>Guest name<input id="posName" required placeholder="Type the guest name"></label>
+              <label>Amount <span class="muted">(USD)</span><input id="posAmount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label>
+              <label>Description<input id="posItem" placeholder="Restaurant, minibar, service..." value="Guest charge"></label>
+              <label class="check-label"><input id="useIdempotency" type="checkbox" checked> Reuse the request key for repeated identical submissions</label>
+              <button class="button button-primary" type="submit">Charge to room</button>
+            </form>
+            <div id="posStatus" class="message-box" aria-live="polite">Charge results will appear here.</div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Currently checked in</h3><p>Only these guests can be charged to a room.</p></div><span class="tag tag-green">REAL TIME</span></div>
+            <div id="posCheckedIn"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-mdm">
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Master data management</h3><p>Consolidate and enrich PMS guests with POS transaction history.</p></div><div class="button-group"><button class="button button-primary" id="runEtl">Run ETL</button><button class="button button-outline" id="refreshMdm">Refresh</button></div></div>
+          <div class="callout">The batch pipeline fuzzy-matches POS names, calculates spend and loyalty tiers, and flags transactions without a guest match.</div>
+          <div id="etlResult"></div><div id="mdmTable" class="table-scroll"></div>
+        </article>
+      </section>
+
+      <section class="view" id="view-labs">
+        <div class="two-column">
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Race condition experiment</h3><p>Compare an unsafe read/write with an atomic increment.</p></div><span class="tag tag-gold">CONCURRENCY</span></div>
+            <div class="form">
+              <label>Checked-in guest<input id="raceName" value="Sarah Connor"></label>
+              <div class="form-grid two">
+                <label>Terminal A<input id="raceAmountA" type="number" min="0.01" step="0.01" value="50"></label>
+                <label>Terminal B<input id="raceAmountB" type="number" min="0.01" step="0.01" value="75"></label>
+              </div>
+              <div class="button-group"><button class="button button-danger" id="raceUnsafe">Test unsafe</button><button class="button button-success" id="raceSafe">Test safe</button></div>
+            </div>
+            <div id="raceResult" class="message-box">Run either test to compare folio changes.</div>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><h3>Virtualized checkout receipt</h3><p>Read guest, loyalty, reservation, and room data across schemas.</p></div><span class="tag">CROSS-DATABASE</span></div>
+            <label class="standalone-label">PMS guest ID<input id="checkoutId" type="number" min="1" value="2"></label>
+            <button class="button button-primary" id="runCheckout">Generate receipt</button>
+            <pre id="checkoutResult" class="code-output">Run ETL before requesting a guest receipt.</pre>
+          </article>
+        </div>
+        <article class="panel"><div class="panel-heading"><div><h3>Data quality investigation</h3><p>Use the provided SQL workbook to locate the intentional issues in the isolated source databases.</p></div><span class="tag tag-gold">13+ ISSUES</span></div><p class="muted">Start with <code>sql/investigation.sql</code>. It contains focused checks for missing and invalid guest data, duplicate names, POS typos, empty names, and invalid amounts.</p></article>
+      </section>
+
+      <section class="view" id="view-synclog">
+        <article class="panel">
+          <div class="panel-heading"><div><h3>Synchronization event log</h3><p>Persistent audit trail with live Socket.IO updates.</p></div><div class="button-group"><span class="tag tag-green">LIVE FEED</span><button class="button button-outline" id="clearSync">Clear view</button></div></div>
+          <div id="syncLogFull" class="event-list full-events"></div>
+        </article>
+      </section>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

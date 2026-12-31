@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Dashboard</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Staff Dashboard</h1>
+            <div class="header-actions">
+                <button class="btn-profile" onclick="location.href='/profile.html'">My Profile</button>
+                <button class="btn-logout" onclick="logout()">Logout</button>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Announcements from Admin</h2>
+            <ul id="announcementFeed"><li>No announcements yet.</li></ul>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const token = localStorage.getItem('token');
+        let user = null;
+        try { user = JSON.parse(localStorage.getItem('user')); } catch (_) {}
+        if (!token || !user || user.role !== 'staff') location.href = '/login.html';
+
+        const feed = document.getElementById('announcementFeed');
+        feed.innerHTML = '';
+        const welcome = document.createElement('li');
+        welcome.className = 'system-broadcast';
+        welcome.appendChild(document.createTextNode(`Staff Broadcast: Welcome to the Staff Portal, ${user.name}! Your elevated privileges are now active.`));
+        feed.prepend(welcome);
+
+        const socket = io();
+        socket.on('new_announcement', (data) => {
+            const li = document.createElement('li');
+            li.textContent = data.message;
+            feed.prepend(li);
+        });
+        function logout() { localStorage.clear(); location.href = '/login.html'; }
+    </script>
+</body>
+</html>

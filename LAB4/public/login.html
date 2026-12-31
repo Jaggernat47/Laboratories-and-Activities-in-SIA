@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login / Register</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body class="centered">
+    <div class="card auth-card">
+        <div id="loginForm">
+            <h1>Sign In</h1>
+            <label>Email<input type="email" id="loginEmail" autocomplete="username" required></label>
+            <label>Password<input type="password" id="loginPassword" autocomplete="current-password" required></label>
+            <button type="button" onclick="login()">Login</button>
+            <span class="toggle-link" onclick="toggleForms()">Need an account? Register</span>
+        </div>
+
+        <div id="registerForm" class="hidden">
+            <h1>Create Account</h1>
+            <label>Full Name<input type="text" id="regName" autocomplete="name" required></label>
+            <label>Email<input type="email" id="regEmail" autocomplete="email" required></label>
+            <label>Password<input type="password" id="regPassword" autocomplete="new-password" required></label>
+            <label>Confirm Password<input type="password" id="regConfirm" autocomplete="new-password" required></label>
+            <button type="button" onclick="register()">Register</button>
+            <span class="toggle-link" onclick="toggleForms()">Already have an account? Login</span>
+        </div>
+        <p id="msg" class="msg"></p>
+    </div>
+
+    <script>
+        function toggleForms() {
+            document.getElementById('loginForm').classList.toggle('hidden');
+            document.getElementById('registerForm').classList.toggle('hidden');
+            document.getElementById('msg').textContent = '';
+        }
+
+        async function login() {
+            const msg = document.getElementById('msg');
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email: document.getElementById('loginEmail').value,
+                        password: document.getElementById('loginPassword').value
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Login failed');
+                localStorage.setItem('token', data.token);
+                localStorage.setItem('user', JSON.stringify(data.user));
+                window.location.href = data.redirectTo;
+            } catch (err) {
+                msg.textContent = err.message;
+                msg.className = 'msg error';
+            }
+        }
+
+        async function register() {
+            const name = document.getElementById('regName').value.trim();
+            const email = document.getElementById('regEmail').value.trim();
+            const password = document.getElementById('regPassword').value;
+            const confirm = document.getElementById('regConfirm').value;
+            const msg = document.getElementById('msg');
+
+            if (!/[A-Z]/.test(password) || !/[0-9]/.test(password) || password.length < 8) {
+                msg.textContent = 'Password must be 8+ characters and include 1 uppercase letter and 1 number.';
+                msg.className = 'msg error';
+                return;
+            }
+            if (password !== confirm) {
+                msg.textContent = 'Passwords do not match';
+                msg.className = 'msg error';
+                return;
+            }
+            try {
+                const res = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, email, password })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Registration failed');
+                msg.textContent = 'Registration successful! Please login.';
+                msg.className = 'msg success';
+                setTimeout(toggleForms, 1200);
+            } catch (err) {
+                msg.textContent = err.message;
+                msg.className = 'msg error';
+            }
+        }
+    </script>
+</body>
+</html>
