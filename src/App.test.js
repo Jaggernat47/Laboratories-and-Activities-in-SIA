@@ -38,6 +38,34 @@ function cartPage() {
   navigateTo('?cart');
 }
 
+function chooseGamePurchase(option = 'digital') {
+  const dialog = screen.getByRole('dialog', { name: /how would you like to play/i });
+  if (option !== 'digital') {
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(option === 'both' ? 'Both versions' : 'Physical copy') }));
+  }
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add selected version to cart' }));
+}
+
+function addGameToCart(gameCard, option = 'digital') {
+  fireEvent.click(within(gameCard).getByRole('button', { name: 'Add to Cart' }));
+  chooseGamePurchase(option);
+}
+
+function fillShippingAddress() {
+  const fields = {
+    'FULL NAME': 'Test Player',
+    'STREET ADDRESS': '123 Pixel Street',
+    'POSTAL CODE': '12345',
+  };
+  Object.entries(fields).forEach(([label, value]) => {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  });
+  fireEvent.change(screen.getByLabelText('COUNTRY'), { target: { value: 'PH' } });
+  fireEvent.change(screen.getByLabelText('STATE / PROVINCE / REGION'), { target: { value: '__other__' } });
+  fireEvent.change(document.getElementById('shippingRegionManual'), { target: { value: 'Central District' } });
+  fireEvent.change(screen.getByLabelText('CITY'), { target: { value: 'Arcadia' } });
+}
+
 // Storefront, account, checkout, wishlist, product, careers, and demo regressions.
 test('renders the PixelPlay storefront and game library', () => {
   render(<App />);
@@ -57,6 +85,10 @@ test('renders the PixelPlay storefront and game library', () => {
   expect(screen.getByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '?wishlist');
   expect(screen.getByRole('link', { name: 'Shopping cart' })).toHaveAttribute('href', '?cart');
   expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('href', '?notifications');
+  expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '?about');
+  expect(screen.queryByRole('heading', { name: 'The Tadpole Hall of Fame' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Build the next level/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Explore Open Roles' })).toHaveAttribute('href', '?careers');
   const mainNavigation = screen.getByRole('navigation', { name: 'Main navigation' });
   expect(within(mainNavigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
     'Games',
@@ -75,6 +107,7 @@ test('plays a short dinosaur jump animation when Start is pressed', () => {
 });
 
 test('shows the Tadpole Hall of Fame with the credited team photos and roles', () => {
+  window.history.replaceState({}, '', '/?about');
   render(<App />);
 
   const aboutSection = document.querySelector('#about');
@@ -99,10 +132,12 @@ test('shows the Tadpole Hall of Fame with the credited team photos and roles', (
     '/images/team/lanily-vacunawa.jpg',
   );
   expect(screen.getByText('Lead Designer / Frontend Developer')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Explore Open Roles' })).toHaveAttribute('href', '?careers');
+  expect(screen.getByRole('link', { name: 'Games' })).toHaveAttribute('href', '/#games');
+  expect(screen.queryByRole('link', { name: 'Explore Open Roles' })).not.toBeInTheDocument();
 });
 
-test('lists careers and saves a role-specific application in this browser', () => {
+test('signed-in players receive an automatic demo owner notification after applying', () => {
+  saveTestAccount();
   window.history.replaceState({}, '', '/?careers&role=game-developer');
   render(<App />);
 
@@ -115,7 +150,7 @@ test('lists careers and saves a role-specific application in this browser', () =
   expect(screen.getByRole('heading', { name: 'Community & Support Specialist' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Store Operations Administrator' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Apply: Game Developer' })).toBeInTheDocument();
-  expect(screen.getByText(/not delivered to a hiring team/i)).toBeInTheDocument();
+  expect(screen.getByText(/no real hiring decision or email is sent/i)).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('YOUR NAME'), { target: { value: 'Pixel Player' } });
   fireEvent.change(screen.getByLabelText('EMAIL ADDRESS'), { target: { value: 'player@example.com' } });
@@ -123,22 +158,32 @@ test('lists careers and saves a role-specific application in this browser', () =
   fireEvent.click(screen.getByRole('button', { name: 'Save Application' }));
 
   expect(screen.getByRole('status')).toHaveTextContent(
-    'Your application for Game Developer was submitted successfully!',
+    'Application submitted! Your demo owner acceptance message and one-time staff invitation are ready in Notifications.',
   );
+  expect(screen.getByRole('link', { name: 'View your notification' })).toHaveAttribute('href', '?notifications');
   expect(JSON.parse(window.localStorage.getItem('tadpole-job-applications'))[0]).toMatchObject({
     roleId: 'game-developer',
     roleTitle: 'Game Developer',
     name: 'Pixel Player',
     email: 'player@example.com',
     coverNote: 'I build fun games.',
-    status: 'pending',
+    status: 'accepted',
   });
-  expect(JSON.parse(window.localStorage.getItem('tadpole-application-tracks'))).toHaveLength(1);
+  const application = JSON.parse(window.localStorage.getItem('tadpole-job-applications'))[0];
+  expect(JSON.parse(window.localStorage.getItem('tadpole-application-tracks'))).toEqual([
+    { applicationId: application.id, username: 'testplayer' },
+  ]);
+  expect(JSON.parse(window.localStorage.getItem('tadpole-staff-invitations'))[0]).toMatchObject({
+    applicationId: application.id,
+    code: expect.stringMatching(/^STAFF-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$/),
+  });
   navigateTo('?notifications');
-  expect(screen.getByRole('heading', { name: 'Your inbox is empty' })).toBeInTheDocument();
+  expect(screen.getByText('Owner message (Demo): You’re accepted as Game Developer')).toBeInTheDocument();
+  expect(screen.getByText(/MESSAGE FROM THE TADPOLE OWNER · DEMO/)).toBeInTheDocument();
+  expect(screen.getByText(/simulated owner message for the prototype/i)).toBeInTheDocument();
 });
 
-test('hiring notifications provide a one-time invitation that must be verified before staff signup', async () => {
+test('requires player sign-in before applying so the demo notification has an inbox', () => {
   window.history.replaceState({}, '', '/?careers&role=game-developer');
   render(<App />);
   fireEvent.change(screen.getByLabelText('YOUR NAME'), { target: { value: 'Pixel Player' } });
@@ -146,23 +191,44 @@ test('hiring notifications provide a one-time invitation that must be verified b
   fireEvent.change(screen.getByLabelText('INTRODUCTION'), { target: { value: 'I build fun games.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save Application' }));
 
-  navigateTo('?admin');
-  fireEvent.change(screen.getByLabelText('ADMIN NAME'), { target: { value: 'Studio Admin' } });
-  fireEvent.change(screen.getByLabelText('ADMIN USERNAME'), { target: { value: 'studioadmin' } });
-  fireEvent.change(screen.getByLabelText('PASSWORD'), { target: { value: 'secure-demo-pass' } });
-  fireEvent.change(screen.getByLabelText('CONFIRM PASSWORD'), { target: { value: 'secure-demo-pass' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create Admin Account' }));
-  expect(await screen.findByText('STAFF CONSOLE')).toBeInTheDocument();
-  const applicationsButton = screen.getAllByRole('button', { name: /Job Applications/ }).find((button) => button.querySelector('.admin-nav-count'));
-  fireEvent.click(applicationsButton);
-  expect(applicationsButton.querySelector('.admin-nav-count')).toHaveTextContent('1');
-  fireEvent.click(screen.getByRole('button', { name: 'Accept & Send Hiring Notification' }));
+  expect(screen.getByRole('status')).toHaveTextContent(/sign in before applying/i);
+  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '?auth');
+  expect(window.localStorage.getItem('tadpole-job-applications')).toBeNull();
+  expect(window.localStorage.getItem('tadpole-staff-invitations')).toBeNull();
+});
+
+test('automatic demo owner notification provides a one-time invitation for previewing staff signup', async () => {
+  saveTestAccount();
+  window.history.replaceState({}, '', '/?careers&role=game-developer');
+  render(<App />);
+  fireEvent.change(screen.getByLabelText('YOUR NAME'), { target: { value: 'Pixel Player' } });
+  fireEvent.change(screen.getByLabelText('EMAIL ADDRESS'), { target: { value: 'player@example.com' } });
+  fireEvent.change(screen.getByLabelText('INTRODUCTION'), { target: { value: 'I build fun games.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save Application' }));
 
   navigateTo('?notifications');
-  fireEvent.click(await screen.findByText('You got the job: Game Developer'));
-  expect(screen.getByText(/Every great adventure needs a great teammate/)).toBeInTheDocument();
+  expect(JSON.parse(window.localStorage.getItem('tadpole-application-tracks'))[0]).toMatchObject({
+    username: 'testplayer',
+  });
+  const notificationTitle = await screen.findByText('Owner message (Demo): You’re accepted as Game Developer');
+  const notificationCard = notificationTitle.closest('details');
+  expect(notificationCard).toHaveClass('notification-card--unread');
+  expect(screen.getByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument();
+  fireEvent.click(notificationTitle);
+  expect(notificationCard).not.toHaveClass('notification-card--unread');
+  expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+  const application = JSON.parse(window.localStorage.getItem('tadpole-job-applications'))[0];
+  expect(JSON.parse(window.localStorage.getItem('tadpole-demo-accounts')).testplayer.readNotificationIds)
+    .toContain(`application-${application.id}-accepted`);
+  expect(screen.getByText(/simulated owner message for the prototype/i)).toBeInTheDocument();
+  expect(screen.getByText('MESSAGE FROM THE TADPOLE OWNER · DEMO')).toBeInTheDocument();
+  expect(screen.getByText('YOUR ONE-TIME STAFF INVITATION KEY')).toBeInTheDocument();
   const code = JSON.parse(window.localStorage.getItem('tadpole-staff-invitations'))[0].code;
   expect(screen.getByText(code)).toBeInTheDocument();
+  const onboardingSteps = screen.getByRole('list', { name: 'Staff onboarding steps' });
+  expect(within(onboardingSteps).getAllByRole('listitem')).toHaveLength(5);
+  expect(onboardingSteps).toHaveTextContent(/Staff Portal.*page footer/);
+  expect(onboardingSteps).not.toHaveTextContent(/demo/i);
   const invitationLink = screen.getByRole('link', { name: 'Create Your Staff Account' });
   expect(invitationLink).toHaveAttribute('href', '?admin&join');
   navigateTo('?admin&join');
@@ -170,7 +236,7 @@ test('hiring notifications provide a one-time invitation that must be verified b
   expect(screen.queryByLabelText('WORKER USERNAME')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('STAFF INVITATION KEY'), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify Code' }));
-  expect(await screen.findByRole('heading', { name: 'Create your worker account' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Create your staff account' })).toBeInTheDocument();
   expect(screen.getByLabelText('WORKER USERNAME')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('WORKER USERNAME'), { target: { value: 'pixelplayer' } });
   fireEvent.change(screen.getByLabelText('PASSWORD'), { target: { value: 'worker-demo-pass' } });
@@ -193,14 +259,89 @@ test('admin panel sections show activity and publish games to the storefront', a
   const gamesButton = screen.getAllByRole('button', { name: /Games & Uploads/ }).find((button) => button.querySelector('.admin-nav-count'));
   fireEvent.click(gamesButton);
   fireEvent.change(screen.getByLabelText('GAME TITLE'), { target: { value: 'Moonlit Marsh' } });
+  fireEvent.change(screen.getByLabelText('DEVELOPER'), { target: { value: 'Pixel Player' } });
   fireEvent.change(screen.getByLabelText('PRICE (USD)'), { target: { value: '12' } });
   fireEvent.change(screen.getByLabelText('RELEASE YEAR'), { target: { value: '2026' } });
   fireEvent.change(screen.getByLabelText('DESCRIPTION'), { target: { value: 'A new pixel adventure.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Publish Game' }));
   expect(screen.getByRole('status')).toHaveTextContent('Moonlit Marsh is published in the storefront.');
-  expect(JSON.parse(window.localStorage.getItem('tadpole-uploaded-games'))[0]).toMatchObject({ title: 'Moonlit Marsh', status: 'published' });
+  expect(JSON.parse(window.localStorage.getItem('tadpole-uploaded-games'))[0]).toMatchObject({
+    title: 'Moonlit Marsh',
+    developer: 'Pixel Player',
+    status: 'published',
+  });
   navigateTo('');
   expect(await screen.findByRole('heading', { name: 'Moonlit Marsh' })).toBeInTheDocument();
+});
+
+test('revenue monitor reports yearly company and developer gross sales', async () => {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const recentOrderDate = new Date(now.getTime() - (10 * 24 * 60 * 60 * 1000));
+  const olderOrderDate = new Date(now.getTime() - (45 * 24 * 60 * 60 * 1000));
+  window.localStorage.setItem('tadpole-demo-orders', JSON.stringify([
+    {
+      id: 'order-current',
+      username: 'pixelplayer',
+      items: [
+        { name: 'Moonlit Marsh', gameId: 'uploaded-moonlit-marsh', developer: 'Pixel Player', category: 'Platformer', price: 12, quantity: 3 },
+        { name: 'Controller', category: 'Hardware', price: 38, quantity: 1 },
+      ],
+      total: 74,
+      paymentMethod: 'PayPal',
+      createdAt: recentOrderDate.toISOString(),
+      status: 'completed',
+    },
+    {
+      id: 'order-older',
+      username: 'pixelplayer',
+      items: [{ name: 'Towers VS Zombies', gameId: 'neon-drift', developer: 'Tadpole Studio', category: 'Strategy', price: 10, quantity: 1 }],
+      total: 10,
+      paymentMethod: 'Visa',
+      createdAt: olderOrderDate.toISOString(),
+      status: 'completed',
+    },
+    {
+      id: 'order-previous',
+      username: 'pixelplayer',
+      items: [{ name: 'Towers VS Zombies', gameId: 'neon-drift', developer: 'Tadpole Studio', category: 'Strategy', price: 34, quantity: 1 }],
+      total: 34,
+      paymentMethod: 'Visa',
+      createdAt: `${currentYear - 1}-05-10T12:00:00.000Z`,
+      status: 'completed',
+    },
+  ]));
+  window.history.replaceState({}, '', '/?admin');
+  render(<App />);
+  fireEvent.change(screen.getByLabelText('ADMIN NAME'), { target: { value: 'Studio Admin' } });
+  fireEvent.change(screen.getByLabelText('ADMIN USERNAME'), { target: { value: 'studioadmin' } });
+  fireEvent.change(screen.getByLabelText('PASSWORD'), { target: { value: 'secure-demo-pass' } });
+  fireEvent.change(screen.getByLabelText('CONFIRM PASSWORD'), { target: { value: 'secure-demo-pass' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create Admin Account' }));
+  expect(await screen.findByText('STAFF CONSOLE')).toBeInTheDocument();
+
+  const revenueButton = screen.getAllByRole('button', { name: /Revenue Monitor/ }).find((button) => button.querySelector('.admin-nav-count'));
+  fireEvent.click(revenueButton);
+  expect(screen.getByText('Demo sales from completed checkouts only. No real payments are processed.')).toBeInTheDocument();
+  expect(screen.getByText('$118.00')).toBeInTheDocument();
+  expect(screen.getByText('Average order value').parentElement).toHaveTextContent('$74.00');
+  expect(within(screen.getByRole('table', { name: 'Developer sales' })).getByText('Pixel Player')).toBeInTheDocument();
+  expect(within(screen.getByRole('table', { name: 'Company sales by category' })).getByText('Hardware')).toBeInTheDocument();
+  expect(screen.getAllByText(`${currentYear - 1}`)).toHaveLength(2);
+
+  const dateRange = screen.getByLabelText('Date range');
+  fireEvent.change(dateRange, { target: { value: 'last-7-days' } });
+  expect(screen.getByText('Selected-period gross sales').parentElement).toHaveTextContent('$0.00');
+
+  fireEvent.change(dateRange, { target: { value: 'last-6-months' } });
+  expect(screen.getByText('Selected-period gross sales').parentElement).toHaveTextContent('$84.00');
+  expect(within(screen.getByRole('table', { name: 'Developer sales' })).getByText('Tadpole Studio')).toBeInTheDocument();
+
+  fireEvent.change(dateRange, { target: { value: String(currentYear - 1) } });
+  expect(screen.getByText('Selected-period gross sales').parentElement).toHaveTextContent('$34.00');
+
+  fireEvent.change(dateRange, { target: { value: 'all' } });
+  expect(screen.getByText('Selected-period gross sales').parentElement).toHaveTextContent('$118.00');
 });
 
 test('player support reports appear in admin triage and can be resolved', async () => {
@@ -236,20 +377,58 @@ test('filters games by category', () => {
   expect(screen.queryByRole('heading', { name: 'Towers VS Zombies' })).not.toBeInTheDocument();
 });
 
-test('adds a game to the saved cart and updates its quantity', () => {
+test('searches games by name and combines search with category filters', () => {
   render(<App />);
+
+  const search = screen.getByRole('searchbox', { name: 'Search games' });
+  fireEvent.change(search, { target: { value: 'dRaGoN' } });
+
+  expect(screen.getByRole('heading', { name: 'Dragon Keep III' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Towers VS Zombies' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Strategy' }));
+  expect(screen.getByText(/No games found/)).toBeInTheDocument();
+
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByRole('heading', { name: 'Towers VS Zombies' })).toBeInTheDocument();
+});
+
+test('adds digital and physical copies separately with their correct prices and contents', () => {
+  const { unmount } = render(<App />);
 
   const gameCard = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
   fireEvent.click(within(gameCard).getByRole('button', { name: 'Add to Cart' }));
+  expect(screen.getByRole('dialog', { name: /how would you like to play towers vs zombies/i })).toBeInTheDocument();
+  expect(screen.getByText(/Digital copies cost \$34\.00\. Physical copies cost \$39\.00/)).toBeInTheDocument();
+  const physicalContents = screen.getByRole('list', { name: 'Physical copy contents' });
+  expect(within(physicalContents).getAllByRole('listitem')).toHaveLength(5);
+  expect(within(physicalContents).getByText(/Foldout game-world poster/)).toBeInTheDocument();
+  expect(within(physicalContents).getByText(/Sticker sheet and collector art card/)).toBeInTheDocument();
+  chooseGamePurchase('both');
 
-  expect(screen.getByText('Towers VS Zombies added to your cart.')).toBeInTheDocument();
-  expect(window.localStorage.getItem('retroCart')).toContain('"name":"Towers VS Zombies"');
+  expect(screen.getByText('Towers VS Zombies digital and physical copies added to your cart.')).toBeInTheDocument();
+  const savedCart = JSON.parse(window.localStorage.getItem('retroCart'));
+  expect(savedCart).toHaveLength(2);
+  expect(savedCart.map((item) => item.copyFormat)).toEqual(['digital', 'physical']);
+  expect(savedCart.map((item) => item.price)).toEqual([34, 39]);
   cartPage();
   expect(screen.getByRole('heading', { name: 'Shopping Cart' })).toBeInTheDocument();
-  expect(screen.getAllByText('$34.00')).toHaveLength(2);
+  expect(screen.getByText('Digital version')).toBeInTheDocument();
+  expect(screen.getByText('Physical copy')).toBeInTheDocument();
+  expect(screen.getByText('$34.00')).toBeInTheDocument();
+  expect(screen.getByText('$39.00')).toBeInTheDocument();
+  expect(screen.getByText('$73.00')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Increase Towers VS Zombies quantity' }));
-  expect(screen.getAllByText('$68.00')).toHaveLength(2);
+  unmount();
+  window.history.replaceState({}, '', '/?cart');
+  render(<App />);
+  expect(screen.getByText('Digital version')).toBeInTheDocument();
+  expect(screen.getByText('Physical copy')).toBeInTheDocument();
+  expect(screen.getByText('$39.00')).toBeInTheDocument();
+  expect(screen.getByText('$73.00')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Increase Towers VS Zombies digital quantity' }));
+  expect(screen.getByText('$107.00')).toBeInTheDocument();
 });
 
 test('refreshes saved Tower Defense names in existing cart and wishlist data', () => {
@@ -280,13 +459,17 @@ test('adds purchased games to My Games after checkout', () => {
   const { unmount } = render(<App />);
 
   const gameCard = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
-  fireEvent.click(within(gameCard).getByRole('button', { name: 'Add to Cart' }));
+  addGameToCart(gameCard);
   cartPage();
   fireEvent.click(screen.getByRole('radio', { name: 'PayPal' }));
   fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
 
   expect(screen.getByText(/Demo order complete with PayPal\. No payment was processed\./)).toBeInTheDocument();
   expect(JSON.parse(window.localStorage.getItem('tadpole-demo-accounts')).testplayer.ownedGames).toContain('neon-drift');
+  expect(JSON.parse(window.localStorage.getItem('tadpole-demo-orders'))[0].items[0]).toMatchObject({
+    gameId: 'neon-drift',
+    developer: 'Tadpole Studio',
+  });
   expect(window.localStorage.getItem('retroCart')).toBe('[]');
 
   unmount();
@@ -302,6 +485,8 @@ test('shows purchased hardware in the player profile collection', () => {
   fireEvent.click(within(controller).getByRole('button', { name: 'Add to Cart' }));
   cartPage();
   fireEvent.click(screen.getByRole('radio', { name: 'PayPal' }));
+  expect(screen.getByRole('heading', { name: 'Shipping Address' })).toBeInTheDocument();
+  fillShippingAddress();
   fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
   expect(screen.getByText(/Demo order complete with PayPal/)).toBeInTheDocument();
 
@@ -311,6 +496,63 @@ test('shows purchased hardware in the player profile collection', () => {
   expect(within(hardwareSection).getByRole('heading', { name: 'Controller' })).toBeInTheDocument();
   expect(within(hardwareSection).getByText('1 owned')).toBeInTheDocument();
   expect(within(hardwareSection).queryByRole('heading', { name: 'Gaming Console' })).not.toBeInTheDocument();
+});
+
+test('requires a shipping address for physical games and saves it with the order', () => {
+  saveTestAccount();
+  render(<App />);
+  const gameCard = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
+  addGameToCart(gameCard, 'physical');
+  cartPage();
+
+  expect(screen.queryByRole('heading', { name: 'Shipping Address' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Visa' }));
+  expect(screen.getByRole('heading', { name: 'Shipping Address' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
+  expect(screen.getByText(/Complete your name, street address, city, state or province, postal code, and country/)).toBeInTheDocument();
+  expect(window.localStorage.getItem('retroCart')).toContain('"copyFormat":"physical"');
+
+  fillShippingAddress();
+  fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
+  expect(screen.getByText(/Demo order complete with Visa/)).toBeInTheDocument();
+  expect(JSON.parse(window.localStorage.getItem('tadpole-demo-orders'))[0].shippingAddress).toMatchObject({
+    fullName: 'Test Player',
+    street: '123 Pixel Street',
+    city: 'Arcadia',
+    region: 'Central District',
+    postalCode: '12345',
+    country: 'Philippines',
+  });
+});
+
+test('location dropdowns follow country and region selections and allow manual locations', async () => {
+  saveTestAccount();
+  render(<App />);
+  const gameCard = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
+  addGameToCart(gameCard, 'physical');
+  cartPage();
+  fireEvent.click(screen.getByRole('radio', { name: 'Visa' }));
+
+  const locationFields = Array.from(document.querySelectorAll('.shipping-address__grid > label'));
+  expect(locationFields.slice(0, 4).map((field) => field.htmlFor)).toEqual([
+    'shippingFullName',
+    'shippingPhone',
+    'shippingCountry',
+    'shippingStreet',
+  ]);
+  fireEvent.change(screen.getByLabelText('COUNTRY'), { target: { value: 'US' } });
+  const california = screen.getByRole('option', { name: 'California' });
+  fireEvent.change(screen.getByLabelText('STATE / PROVINCE / REGION'), { target: { value: california.value } });
+  await screen.findByRole('option', { name: 'Los Angeles' });
+  fireEvent.change(screen.getByLabelText('CITY'), { target: { value: 'Los Angeles' } });
+
+  fireEvent.change(screen.getByLabelText('COUNTRY'), { target: { value: 'PH' } });
+  expect(screen.getByLabelText('STATE / PROVINCE / REGION')).toHaveValue('');
+  expect(screen.getByRole('option', { name: 'Cebu' })).toBeInTheDocument();
+  expect(screen.getByLabelText('CITY')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('STATE / PROVINCE / REGION'), { target: { value: '__other__' } });
+  expect(document.getElementById('shippingRegionManual')).toBeInTheDocument();
+  expect(screen.getByLabelText('CITY').tagName).toBe('INPUT');
 });
 
 test('wishlist saves games and hardware and moves items into the cart', () => {
@@ -330,7 +572,9 @@ test('wishlist saves games and hardware and moves items into the cart', () => {
   expect(screen.getByRole('heading', { name: 'Controller' })).toBeInTheDocument();
   const gameWishlistItem = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
   fireEvent.click(within(gameWishlistItem).getByRole('button', { name: 'Add to Cart' }));
+  chooseGamePurchase();
   expect(window.localStorage.getItem('retroCart')).toContain('neon-drift');
+  expect(window.localStorage.getItem('retroCart')).toContain('"copyFormat":"digital"');
   expect(window.localStorage.getItem('tadpole-wishlist')).not.toContain('neon-drift');
 });
 
@@ -374,13 +618,16 @@ test('submits hardware ratings and comments and calculates the average', () => {
 test('checkout requires a payment selection and preserves cart when signed out', () => {
   render(<App />);
   const gameCard = screen.getByRole('heading', { name: 'Towers VS Zombies' }).closest('article');
-  fireEvent.click(within(gameCard).getByRole('button', { name: 'Add to Cart' }));
+  addGameToCart(gameCard);
   cartPage();
 
+  expect(screen.queryByRole('link', { name: '← Continue Shopping' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Tadpole home' })).toHaveAttribute('href', '/');
   fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
   expect(screen.getByText('Select a payment method to continue.')).toBeInTheDocument();
   expect(window.localStorage.getItem('retroCart')).toContain('neon-drift');
   fireEvent.click(screen.getByRole('radio', { name: 'Visa' }));
+  expect(screen.queryByRole('heading', { name: 'Shipping Address' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Proceed to Checkout' }));
   expect(window.location.search).toBe('?auth');
   expect(window.localStorage.getItem('retroCart')).toContain('neon-drift');
@@ -390,6 +637,11 @@ test('saves a customizable player profile', () => {
   saveTestAccount();
   window.history.replaceState({}, '', '/?profile');
   render(<App />);
+
+  expect(screen.queryByRole('link', { name: '← Back to Store' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Tadpole home' })).toHaveAttribute('href', '/');
+  expect(screen.getByText('PLAYER ID')).toBeInTheDocument();
+  expect(screen.getByText('TestPlayer')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit Profile' }));
   fireEvent.change(screen.getByLabelText('PLAYER NAME'), { target: { value: 'Pixel Frog' } });
@@ -450,6 +702,22 @@ test('loads Towers VS Zombies in its responsive game window', () => {
 });
 
 test('creates an account, signs out, and signs back in', async () => {
+  const oldApplication = {
+    id: 'old-application',
+    roleId: 'game-developer',
+    roleTitle: 'Game Developer',
+    name: 'Old Player',
+    email: 'old@example.com',
+    coverNote: 'I build fun games.',
+    submittedAt: '2026-01-01T12:00:00.000Z',
+    status: 'accepted',
+    reviewedAt: '2026-01-02T12:00:00.000Z',
+  };
+  window.localStorage.setItem('tadpole-job-applications', JSON.stringify([oldApplication]));
+  window.localStorage.setItem(
+    'tadpole-application-tracks',
+    JSON.stringify([{ applicationId: oldApplication.id }]),
+  );
   window.history.replaceState({}, '', '/?auth');
   render(<App />);
 
@@ -464,7 +732,19 @@ test('creates an account, signs out, and signs back in', async () => {
   const accounts = JSON.parse(window.localStorage.getItem('tadpole-demo-accounts'));
   expect(accounts.newplayer.passwordHash).not.toContain('correct-horse-1');
   expect(accounts.newplayer.passwordSalt).toHaveLength(32);
+  expect(accounts.newplayer.createdAt).toBeTruthy();
   expect(window.localStorage.getItem('tadpole-active-user')).toBe('newplayer');
+
+  navigateTo('?notifications');
+  const welcomeTitle = screen.getByText('Welcome to Tadpole!');
+  expect(welcomeTitle).toBeInTheDocument();
+  expect(screen.queryByText('Owner message (Demo): You’re accepted as Game Developer')).not.toBeInTheDocument();
+  const welcomeCard = welcomeTitle.closest('details');
+  expect(welcomeCard).toHaveClass('notification-card--unread');
+  expect(screen.getByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument();
+  fireEvent.click(welcomeTitle);
+  expect(welcomeCard).not.toHaveClass('notification-card--unread');
+  expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
 
   navigateTo('?profile');
   fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
@@ -482,4 +762,5 @@ test('creates an account, signs out, and signs back in', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
   expect(await screen.findByRole('link', { name: 'Player profile' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
 });

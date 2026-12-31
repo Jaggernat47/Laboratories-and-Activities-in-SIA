@@ -1,5 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { CountryStateCity } from '@tansuasici/country-state-city';
 import './App.css';
+
+const shippingCountries = CountryStateCity.getAllCountries()
+  .slice()
+  .sort((first, second) => first.name.localeCompare(second.name));
 
 // Catalog data: these objects power the game and hardware cards across the store.
 const games = [
@@ -158,6 +163,7 @@ const jobOpenings = [
 
 // Browser-storage keys keep saved demo data organized by feature.
 const categories = ['All', 'Racing', 'Strategy', 'RPG', 'Shoot-em-up', 'Fighting', 'Platformer', 'Puzzle'];
+const physicalCopySurcharge = 5;
 const cartStorageKey = 'retroCart';
 const wishlistStorageKey = 'tadpole-wishlist';
 const hardwareReviewsStorageKey = 'tadpole-hardware-reviews';
@@ -217,6 +223,7 @@ function validCatalogGame(game) {
     game.id.startsWith('uploaded-') &&
     typeof game.title === 'string' &&
     typeof game.category === 'string' &&
+    (game.developer === undefined || typeof game.developer === 'string') &&
     Number.isInteger(Number(game.year)) &&
     Number.isFinite(Number(game.price)) &&
     Number(game.price) >= 0 &&
@@ -237,7 +244,11 @@ function createAccessCode(prefix) {
 }
 
 function validApplicationTrack(track) {
-  return Boolean(track && typeof track.applicationId === 'string');
+  return Boolean(
+    track &&
+    typeof track.applicationId === 'string' &&
+    (track.username === undefined || typeof track.username === 'string'),
+  );
 }
 
 function validStaffInvitation(invitation) {
@@ -256,7 +267,16 @@ function validOrder(order) {
     typeof order.id === 'string' &&
     typeof order.username === 'string' &&
     Array.isArray(order.items) &&
-    order.items.every((item) => item && typeof item.name === 'string' && Number.isFinite(Number(item.price)) && Number.isInteger(Number(item.quantity))) &&
+    order.items.every((item) =>
+      item &&
+      typeof item.name === 'string' &&
+      Number.isFinite(Number(item.price)) &&
+      Number.isInteger(Number(item.quantity)) &&
+      (item.copyFormat === undefined || ['digital', 'physical'].includes(item.copyFormat)) &&
+      (item.gameId === undefined || typeof item.gameId === 'string') &&
+      (item.developer === undefined || typeof item.developer === 'string')
+    ) &&
+    (order.shippingAddress === undefined || validShippingAddress(order.shippingAddress)) &&
     Number.isFinite(Number(order.total)) &&
     typeof order.paymentMethod === 'string' &&
     typeof order.createdAt === 'string' &&
@@ -277,8 +297,29 @@ function validPlayerReport(report) {
   );
 }
 
+function validShippingAddress(address) {
+  return Boolean(
+    address &&
+    typeof address.fullName === 'string' && address.fullName.trim() &&
+    typeof address.street === 'string' && address.street.trim() &&
+    typeof address.city === 'string' && address.city.trim() &&
+    typeof address.region === 'string' && address.region.trim() &&
+    typeof address.postalCode === 'string' && address.postalCode.trim() &&
+    typeof address.country === 'string' && address.country.trim()
+  );
+}
+
 function getUserNotifications(user) {
   const notifications = [];
+  if (user && typeof user.createdAt === 'string') {
+    notifications.push({
+      id: `welcome-${getAccountKey(user.username)}`,
+      kind: 'welcome',
+      title: 'Welcome to Tadpole!',
+      date: user.createdAt,
+      message: `Welcome to Tadpole, ${user.profile.name}! Your account is ready. Browse the game library, build your wishlist, and enjoy your next adventure.`,
+    });
+  }
   const orders = readStoredList(ordersStorageKey, validOrder);
   if (user) {
     orders.value
@@ -288,30 +329,40 @@ function getUserNotifications(user) {
         kind: 'order',
         title: `Order #${order.id.slice(-8)} confirmed`,
         date: order.createdAt,
-        message: `Your demo order for ${order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')} is complete. Total: $${Number(order.total).toFixed(2)} via ${order.paymentMethod}. No payment was processed.`,
+        message: `Your demo order for ${order.items.map((item) => `${item.name}${item.copyFormat ? ` (${item.copyFormat === 'physical' ? 'physical copy' : 'digital version'})` : ''} × ${item.quantity}`).join(', ')} is complete. Total: $${Number(order.total).toFixed(2)} via ${order.paymentMethod}. No payment was processed.`,
       }));
   }
   const tracks = readStoredList(applicationTracksStorageKey, validApplicationTrack);
   const applications = readStoredList(jobApplicationsStorageKey, validJobApplication);
   const invitations = readStoredList(staffInvitationsStorageKey, validStaffInvitation);
   tracks.value.forEach((track) => {
+    if (!user || !track.username || getAccountKey(track.username) !== getAccountKey(user.username)) return;
     const application = applications.value.find((item) => item.id === track.applicationId);
     if (!application || !['accepted', 'rejected'].includes(application.status)) return;
     notifications.push({
       id: `application-${application.id}-${application.status}`,
       kind: 'application',
       title: application.status === 'accepted'
-        ? `You got the job: ${application.roleTitle}`
-        : `Application update: ${application.roleTitle}`,
+        ? `Owner message (Demo): You’re accepted as ${application.roleTitle}`
+        : `Demo application update: ${application.roleTitle}`,
       date: application.reviewedAt || application.submittedAt,
       application,
       invitation: invitations.value.find((item) => item.applicationId === application.id),
       message: application.status === 'accepted'
-        ? `Congratulations, ${application.name}! The Tadpole team was impressed by your creativity, care, and can-do spirit. You’re officially joining us as our ${application.roleTitle}. Every great adventure needs a great teammate, and we’re thrilled you’re on our side. Welcome to Tadpole!`
-        : `Thank you for applying for ${application.roleTitle}. We appreciate the time and thought you put into your application. We’re unable to offer you this role right now, but we hope you’ll consider applying again.`,
+        ? `Hi ${application.name}, congratulations! The Tadpole team is happy to accept your application for ${application.roleTitle}. Use your one-time staff invitation key and the steps below to preview the staff portal. This is a simulated owner message for the prototype, not a real hiring decision or email.`
+        : `This is a simulated result for prototype testing only. Your application for ${application.roleTitle} has been marked declined in this demo. No real hiring decision has been made.`,
     });
   });
   return notifications.sort((left, right) => (Date.parse(right.date) || 0) - (Date.parse(left.date) || 0));
+}
+
+function getUnreadNotificationCount(user) {
+  const readIds = new Set(
+    Array.isArray(user?.readNotificationIds)
+      ? user.readNotificationIds.filter((id) => typeof id === 'string')
+      : [],
+  );
+  return getUserNotifications(user).filter((notification) => !readIds.has(notification.id)).length;
 }
 
 // Checks that a cart item has the fields and values checkout expects.
@@ -323,7 +374,8 @@ function validCartItem(item) {
     Number(item.price) >= 0 &&
     typeof item.category === 'string' &&
     Number.isInteger(Number(item.quantity)) &&
-    Number(item.quantity) > 0
+    Number(item.quantity) > 0 &&
+    (item.copyFormat === undefined || ['digital', 'physical'].includes(item.copyFormat))
   );
 }
 
@@ -335,8 +387,29 @@ function validWishlistItem(item) {
 // Creates a stable key used to compare games and hardware in carts or wishlists.
 function getProductId(product) {
   return product.gameId
-    ? `game-${product.gameId}`
+    ? `game-${product.gameId}-${product.copyFormat || 'digital'}`
     : `hardware-${product.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+function addProductsToCart(cart, products) {
+  return products.reduce((nextCart, product) => {
+    const productId = getProductId(product);
+    const existing = nextCart.find((item) => getProductId(item) === productId);
+    return existing
+      ? nextCart.map((item) =>
+          getProductId(item) === productId ? { ...item, quantity: item.quantity + 1 } : item,
+        )
+      : [...nextCart, { ...product, quantity: 1 }];
+  }, cart);
+}
+
+function getGamePurchaseProducts(product, selection) {
+  const formats = selection === 'both' ? ['digital', 'physical'] : [selection];
+  return formats.map((copyFormat) => ({
+    ...product,
+    copyFormat,
+    price: Number(product.price) + (copyFormat === 'physical' ? physicalCopySurcharge : 0),
+  }));
 }
 
 // Converts a game catalog entry into the smaller object stored in cart and wishlist data.
@@ -346,13 +419,18 @@ function getGameProduct(game) {
     name: game.title,
     price: game.price,
     category: game.category,
+    developer: game.developer || 'Tadpole Studio',
   };
 }
 
 // Refreshes saved game details so renamed or updated catalog items show current information.
 function refreshSavedProduct(product) {
   const game = getCatalogGames(true).find((item) => item.id === product.gameId);
-  return game ? { ...product, ...getGameProduct(game) } : product;
+  if (!game) return product;
+  const refreshedProduct = { ...product, ...getGameProduct(game) };
+  return product.copyFormat === 'physical'
+    ? { ...refreshedProduct, price: Number(game.price) + physicalCopySurcharge }
+    : refreshedProduct;
 }
 
 // Converts a hardware catalog entry into the common store-item format.
@@ -409,6 +487,10 @@ function loadActiveUser() {
     return {
       user: {
         username: account.username,
+        createdAt: account.createdAt,
+        readNotificationIds: Array.isArray(account.readNotificationIds)
+          ? account.readNotificationIds.filter((id) => typeof id === 'string')
+          : [],
         profile: readAccountProfile(account.profile),
         ownedGames: Array.isArray(account.ownedGames) ? account.ownedGames.filter(validOwnedGame) : [],
         badges: Array.isArray(account.badges) ? account.badges.filter(validBadge) : [],
@@ -626,7 +708,7 @@ function HardwareArtwork({ product, className = '' }) {
 
 // Shared header controls for wishlist, cart, and the signed-in player's profile.
 function ShopShortcuts({ cartCount, wishlistCount, user }) {
-  const notificationCount = getUserNotifications(user).length;
+  const notificationCount = getUnreadNotificationCount(user);
   return (
     <div className="shop-shortcuts">
       <a className="shortcut-link" href="?notifications" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ''}`} title="Notifications">
@@ -662,16 +744,18 @@ function ShopShortcuts({ cartCount, wishlistCount, user }) {
 }
 
 // Main storefront header, including the centered section navigation.
-function Header({ cartCount, wishlistCount, user }) {
+function Header({ cartCount, wishlistCount, user, isAboutPage = false }) {
+  const gamesHref = isAboutPage ? '/#games' : '#games';
+  const hardwareHref = isAboutPage ? '/#hardware' : '#hardware';
   return (
     <header className="site-header">
       <a className="brand" href="/" aria-label="Tadpole home">
         TAD<span>POLE</span>
       </a>
       <nav className="site-nav" aria-label="Main navigation">
-        <a href="#games">Games</a>
-        <a href="#hardware">Hardware</a>
-        <a href="#about">About</a>
+        <a href={gamesHref}>Games</a>
+        <a href={hardwareHref}>Hardware</a>
+        <a href="?about">About</a>
         <a href="?support">Support</a>
       </nav>
       <div className="header-right">
@@ -681,6 +765,79 @@ function Header({ cartCount, wishlistCount, user }) {
         <ShopShortcuts cartCount={cartCount} wishlistCount={wishlistCount} user={user} />
       </div>
     </header>
+  );
+}
+
+function AboutPage({ cartCount, wishlistCount, user }) {
+  return (
+    <>
+      <Header cartCount={cartCount} wishlistCount={wishlistCount} user={user} isAboutPage />
+      <main>
+        <section className="about-strip section-shell" id="about">
+          <div className="about-description">
+            <p className="eyebrow">SMALL TEAM. BIG PIXELS.</p>
+            <h2>We make games that feel like <span>coming home.</span></h2>
+            <p>Tadpole brings together original arcade-inspired adventures and lovingly rebuilt classics, made to be played, shared, and collected.</p>
+          </div>
+          <div className="about-team">
+            <div className="about-team__heading">
+              <div>
+                <p className="eyebrow">THE PEOPLE BEHIND THE PIXELS</p>
+                <h2>The Tadpole <span>Hall of Fame</span></h2>
+              </div>
+            </div>
+            <p className="about-intro">Meet the team bringing Tadpole to life, from game development to the experience you play.</p>
+            <div className="team-grid">
+              <article className="team-card">
+                <div className="team-card__portrait">
+                  <img src={`${process.env.PUBLIC_URL}/images/team/chrysgel-abesamis.jpg`} alt="Chrysgel Abesamis" loading="lazy" />
+                  <span>01 / TEAM MEMBER</span>
+                </div>
+                <div className="team-card__details">
+                  <h3>Chrysgel Abesamis</h3>
+                  <p>CEO of ARCTOAD / Lead Developer</p>
+                </div>
+              </article>
+              <article className="team-card">
+                <div className="team-card__portrait">
+                  <img src={`${process.env.PUBLIC_URL}/images/team/lioneil-fergus-alarcon.jpg`} alt="Lioneil Fergus Alarcon" loading="lazy" />
+                  <span>02 / TEAM MEMBER</span>
+                </div>
+                <div className="team-card__details">
+                  <h3>Lioneil Fergus Alarcon</h3>
+                  <p>Head of Staff / Frontend Developer</p>
+                </div>
+              </article>
+              <article className="team-card">
+                <div className="team-card__portrait">
+                  <img src={`${process.env.PUBLIC_URL}/images/team/lanily-vacunawa.jpg`} alt="Lanily Vacunawa" loading="lazy" />
+                  <span>03 / TEAM MEMBER</span>
+                </div>
+                <div className="team-card__details">
+                  <h3>Lanily Vacunawa</h3>
+                  <p>Lead Designer / Frontend Developer</p>
+                </div>
+              </article>
+              <article className="team-card">
+                <div className="team-card__portrait">
+                  <img src={`${process.env.PUBLIC_URL}/images/team/lorenzo-victor-flores.jpg`} alt="Lorenzo Victor Flores" loading="lazy" />
+                  <span>04 / TEAM MEMBER</span>
+                </div>
+                <div className="team-card__details">
+                  <h3>Lorenzo Victor Flores</h3>
+                  <p>Systems Researcher | Documentator</p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer className="site-footer" id="support">
+        <a className="brand" href="/">TAD<span>POLE</span></a>
+        <p>Need a hand? <a href="?support">Contact Player Support</a> · <a href="?admin">Staff Portal</a></p>
+        <span>© 2024 TADPOLE. INSERT COIN TO CONTINUE.</span>
+      </footer>
+    </>
   );
 }
 
@@ -724,6 +881,8 @@ function AccountPage({ onAuthenticated, initialError = '' }) {
         const salt = window.crypto.getRandomValues(new Uint8Array(16));
         const account = {
           username,
+          createdAt: new Date().toISOString(),
+          readNotificationIds: [],
           passwordSalt: bytesToHex(salt),
           passwordHash: await hashPassword(password, salt),
           profile: { ...defaultProfile, name: username },
@@ -766,7 +925,6 @@ function AccountPage({ onAuthenticated, initialError = '' }) {
     <main className="account-page">
       <header className="site-header account-page-header">
         <a className="brand" href="/" aria-label="Tadpole home">TAD<span>POLE</span></a>
-        <a className="button button--outline" href="/">← Back to Store</a>
       </header>
       <section className="account-panel">
         <p className="eyebrow">YOUR PLAYER ACCOUNT</p>
@@ -836,13 +994,14 @@ function AccountPage({ onAuthenticated, initialError = '' }) {
 // Header shared by the separate cart, wishlist, and hardware detail pages.
 function ShopPageHeader({ cartCount, wishlistCount, user }) {
   return (
-    <header className="site-header shop-page-header">
-      <a className="brand" href="/" aria-label="Tadpole home">TAD<span>POLE</span></a>
-      <div className="header-right">
-        <ShopShortcuts cartCount={cartCount} wishlistCount={wishlistCount} user={user} />
-        <a className="button button--outline" href="/">← Continue Shopping</a>
-      </div>
-    </header>
+    <>
+      <header className="site-header shop-page-header">
+        <a className="brand" href="/" aria-label="Tadpole home">TAD<span>POLE</span></a>
+        <div className="header-right">
+          <ShopShortcuts cartCount={cartCount} wishlistCount={wishlistCount} user={user} />
+        </div>
+      </header>
+    </>
   );
 }
 
@@ -851,7 +1010,67 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
   const [paymentMethod, setPaymentMethod] = useState('');
   const [message, setMessage] = useState('');
   const [orderComplete, setOrderComplete] = useState(false);
+  const [selectedCountryCode, setSelectedCountryCode] = useState('');
+  const [selectedRegionCode, setSelectedRegionCode] = useState('');
+  const [regionIsManual, setRegionIsManual] = useState(false);
+  const [cityIsManual, setCityIsManual] = useState(false);
+  const [cityOptionsState, setCityOptionsState] = useState({
+    regionId: null,
+    options: [],
+    status: 'idle',
+    error: '',
+  });
+  const [shippingAddress, setShippingAddress] = useState({
+    fullName: user?.profile?.name || '',
+    phone: '',
+    street: '',
+    addressLine2: '',
+    city: '',
+    region: '',
+    postalCode: '',
+    country: '',
+  });
+  const selectedCountry = shippingCountries.find((country) => country.iso2 === selectedCountryCode);
+  const regionOptions = useMemo(
+    () => (selectedCountry ? CountryStateCity.getStatesByCountryId(selectedCountry.id) : [])
+      .slice()
+      .sort((first, second) => first.name.localeCompare(second.name)),
+    [selectedCountry],
+  );
+  const selectedRegion = regionOptions.find((region) => String(region.id) === selectedRegionCode);
+  const cityOptions = cityOptionsState.regionId === selectedRegion?.id ? cityOptionsState.options : [];
+
+  useEffect(() => {
+    if (!selectedRegion) {
+      setCityOptionsState({ regionId: null, options: [], status: 'idle', error: '' });
+      return undefined;
+    }
+
+    let active = true;
+    setCityOptionsState({ regionId: selectedRegion.id, options: [], status: 'loading', error: '' });
+    CountryStateCity.getCitiesByStateId(selectedRegion.id)
+      .then((cities) => {
+        if (!active) return;
+        const options = [...new Set(cities.map((city) => city.name).filter(Boolean))]
+          .sort((first, second) => first.localeCompare(second));
+        setCityOptionsState({ regionId: selectedRegion.id, options, status: 'ready', error: '' });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setCityOptionsState({
+          regionId: selectedRegion.id,
+          options: [],
+          status: 'error',
+          error: error.message || 'City options could not be loaded.',
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedRegion]);
   const total = cart.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
+  const requiresShipping = cart.some((item) => !item.gameId || item.copyFormat === 'physical');
 
   // Changes one item's quantity and removes it if the new amount reaches zero.
   function changeQuantity(index, amount) {
@@ -879,6 +1098,21 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
       onSignIn();
       return;
     }
+    const normalizedShippingAddress = {
+      ...shippingAddress,
+      fullName: shippingAddress.fullName.trim(),
+      phone: shippingAddress.phone.trim(),
+      street: shippingAddress.street.trim(),
+      addressLine2: shippingAddress.addressLine2.trim(),
+      city: shippingAddress.city.trim(),
+      region: shippingAddress.region.trim(),
+      postalCode: shippingAddress.postalCode.trim(),
+      country: shippingAddress.country.trim(),
+    };
+    if (requiresShipping && !validShippingAddress(normalizedShippingAddress)) {
+      setMessage('Complete your name, street address, city, state or province, postal code, and country.');
+      return;
+    }
 
     const purchasedGameIds = cart
       .map((item) => item.gameId || getCatalogGames().find((game) => game.title === item.name)?.id)
@@ -892,9 +1126,17 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
     const order = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       username: user.username,
-      items: cart.map(({ name, category, price, quantity }) => ({ name, category, price: Number(price), quantity })),
+      items: cart.map(({ name, category, price, quantity, copyFormat, gameId, developer }) => ({
+        name,
+        category,
+        price: Number(price),
+        quantity,
+        ...(gameId ? { gameId, developer: developer || getCatalogGames(true).find((game) => game.id === gameId)?.developer || 'Tadpole Studio' } : {}),
+        ...(copyFormat ? { copyFormat } : {}),
+      })),
       total,
       paymentMethod,
+      ...(requiresShipping ? { shippingAddress: normalizedShippingAddress } : {}),
       createdAt: new Date().toISOString(),
       status: 'completed',
     };
@@ -934,7 +1176,7 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
             <span aria-hidden="true">✓</span>
             <h2>Order complete</h2>
             <p>{message}</p>
-            <a className="button button--solid" href={user ? '?profile' : '/'}>{user ? 'View My Games' : 'Back to Store'}</a>
+            {user && <a className="button button--solid" href="?profile">View My Games</a>}
           </section>
         ) : (
           <>
@@ -943,15 +1185,19 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
                 {cart.map((item, index) => (
                   <article className="cart-item" key={`${getProductId(item)}-${index}`}>
                     <ProductArtwork product={item} />
-                    <div className="cart-details"><h3>{item.name}</h3><p>{item.category}</p></div>
-                    <div className="cart-quantity" aria-label={`Quantity of ${item.name}`}>
-                      <button type="button" onClick={() => changeQuantity(index, -1)} aria-label={`Decrease ${item.name} quantity`}>−</button>
+                    <div className="cart-details">
+                      <h3>{item.name}</h3>
+                      <p>{item.category}</p>
+                      {item.gameId && <p className="cart-item__format">{item.copyFormat === 'physical' ? 'Physical copy' : 'Digital version'}</p>}
+                    </div>
+                    <div className="cart-quantity" aria-label={`Quantity of ${item.name}${item.gameId ? ` ${item.copyFormat || 'digital'} version` : ''}`}>
+                      <button type="button" onClick={() => changeQuantity(index, -1)} aria-label={`Decrease ${item.name}${item.gameId ? ` ${item.copyFormat || 'digital'}` : ''} quantity`}>−</button>
                       <span>{item.quantity}</span>
-                      <button type="button" onClick={() => changeQuantity(index, 1)} aria-label={`Increase ${item.name} quantity`}>+</button>
+                      <button type="button" onClick={() => changeQuantity(index, 1)} aria-label={`Increase ${item.name}${item.gameId ? ` ${item.copyFormat || 'digital'}` : ''} quantity`}>+</button>
                     </div>
                     <div className="cart-subtotal">
                       <strong>${(Number(item.price) * item.quantity).toFixed(2)}</strong>
-                      <button type="button" onClick={() => changeQuantity(index, -item.quantity)}>Remove</button>
+                      <button type="button" onClick={() => changeQuantity(index, -item.quantity)} aria-label={`Remove ${item.name}${item.gameId ? ` ${item.copyFormat || 'digital'}` : ''} from cart`}>Remove</button>
                     </div>
                   </article>
                 ))}
@@ -988,6 +1234,227 @@ function CartPage({ cart, updateCart, user, onUserChange, onSignIn, wishlistCoun
                     </label>
                   ))}
                 </div>
+                {paymentMethod && requiresShipping && (
+                  <section className="shipping-address" aria-labelledby="shipping-address-heading">
+                    <h3 id="shipping-address-heading">Shipping Address</h3>
+                    <p>
+                      Choose your location from the lists, or enter it manually if it is not listed. Location data by{' '}
+                      <a href="https://github.com/tansuasici/country-state-city" target="_blank" rel="noreferrer">Country State City</a>
+                      {' '}under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL 1.0</a>.
+                    </p>
+                    <div className="shipping-address__grid">
+                      <label className="shipping-address__field" htmlFor="shippingFullName">
+                        FULL NAME
+                        <input
+                          id="shippingFullName"
+                          name="fullName"
+                          autoComplete="name"
+                          value={shippingAddress.fullName}
+                          onChange={(event) => {
+                            setShippingAddress((current) => ({ ...current, fullName: event.target.value }));
+                            setMessage('');
+                          }}
+                          required
+                        />
+                      </label>
+                      <label className="shipping-address__field" htmlFor="shippingPhone">
+                        PHONE NUMBER <span>(OPTIONAL)</span>
+                        <input
+                          id="shippingPhone"
+                          name="phone"
+                          type="tel"
+                          autoComplete="tel"
+                          value={shippingAddress.phone}
+                          onChange={(event) => {
+                            setShippingAddress((current) => ({ ...current, phone: event.target.value }));
+                            setMessage('');
+                          }}
+                        />
+                      </label>
+                      <label className="shipping-address__field" htmlFor="shippingCountry">
+                        COUNTRY
+                        <select
+                          id="shippingCountry"
+                          name="country"
+                          autoComplete="country-name"
+                          value={selectedCountryCode}
+                          onChange={(event) => {
+                            const countryCode = event.target.value;
+                            const country = shippingCountries.find((option) => option.iso2 === countryCode);
+                            setSelectedCountryCode(countryCode);
+                            setSelectedRegionCode('');
+                            setRegionIsManual(false);
+                            setCityIsManual(false);
+                            setShippingAddress((current) => ({
+                              ...current,
+                              country: country?.name || '',
+                              region: '',
+                              city: '',
+                            }));
+                            setMessage('');
+                          }}
+                          required
+                        >
+                          <option value="">Select a country</option>
+                          {shippingCountries.map((country) => (
+                            <option key={country.iso2} value={country.iso2}>{country.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="shipping-address__field shipping-address__field--wide" htmlFor="shippingStreet">
+                        STREET ADDRESS
+                        <input
+                          id="shippingStreet"
+                          name="street"
+                          autoComplete="address-line1"
+                          value={shippingAddress.street}
+                          onChange={(event) => {
+                            setShippingAddress((current) => ({ ...current, street: event.target.value }));
+                            setMessage('');
+                          }}
+                          required
+                        />
+                      </label>
+                      <label className="shipping-address__field shipping-address__field--wide" htmlFor="shippingAddressLine2">
+                        APARTMENT, SUITE, ETC. <span>(OPTIONAL)</span>
+                        <input
+                          id="shippingAddressLine2"
+                          name="addressLine2"
+                          autoComplete="address-line2"
+                          value={shippingAddress.addressLine2}
+                          onChange={(event) => {
+                            setShippingAddress((current) => ({ ...current, addressLine2: event.target.value }));
+                            setMessage('');
+                          }}
+                        />
+                      </label>
+                      <label className="shipping-address__field" htmlFor="shippingRegion">
+                        STATE / PROVINCE / REGION
+                        {regionOptions.length > 0 ? (
+                          <>
+                            <select
+                              id="shippingRegion"
+                              name="region"
+                              autoComplete="address-level1"
+                              value={selectedRegionCode}
+                              onChange={(event) => {
+                                const regionCode = event.target.value;
+                                const region = regionOptions.find((option) => String(option.id) === regionCode);
+                                setSelectedRegionCode(regionCode);
+                                setRegionIsManual(regionCode === '__other__');
+                                setCityIsManual(false);
+                                setShippingAddress((current) => ({
+                                  ...current,
+                                  region: region?.name || '',
+                                  city: '',
+                                }));
+                                setMessage('');
+                              }}
+                              required
+                            >
+                              <option value="">Select a state or province</option>
+                              {regionOptions.map((region) => (
+                                <option key={region.id} value={region.id}>{region.name}</option>
+                              ))}
+                              <option value="__other__">My region is not listed</option>
+                            </select>
+                            {regionIsManual && (
+                              <input
+                                id="shippingRegionManual"
+                                name="regionManual"
+                                autoComplete="address-level1"
+                                value={shippingAddress.region}
+                                onChange={(event) => {
+                                  setShippingAddress((current) => ({ ...current, region: event.target.value }));
+                                  setMessage('');
+                                }}
+                                required
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <input
+                            id="shippingRegion"
+                            name="region"
+                            autoComplete="address-level1"
+                            value={shippingAddress.region}
+                            onChange={(event) => {
+                              setShippingAddress((current) => ({ ...current, region: event.target.value }));
+                              setMessage('');
+                            }}
+                            required
+                          />
+                        )}
+                      </label>
+                      <label className="shipping-address__field" htmlFor="shippingCity">
+                        CITY
+                        {selectedRegion && cityOptionsState.status !== 'error' && !cityIsManual ? (
+                          <>
+                            <select
+                              id="shippingCity"
+                              name="city"
+                              autoComplete="address-level2"
+                              value={cityIsManual ? '__other__' : shippingAddress.city}
+                              onChange={(event) => {
+                                const city = event.target.value;
+                                setCityIsManual(city === '__other__');
+                                setShippingAddress((current) => ({ ...current, city: city === '__other__' ? '' : city }));
+                                setMessage('');
+                              }}
+                              required
+                            >
+                              <option value="" disabled>
+                                {cityOptionsState.status === 'ready' ? 'Select a city' : 'Loading cities...'}
+                              </option>
+                              {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+                              <option value="__other__">My city is not listed</option>
+                            </select>
+                            {cityIsManual && (
+                              <input
+                                id="shippingCityManual"
+                                name="cityManual"
+                                autoComplete="address-level2"
+                                value={shippingAddress.city}
+                                onChange={(event) => {
+                                  setShippingAddress((current) => ({ ...current, city: event.target.value }));
+                                  setMessage('');
+                                }}
+                                required
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <input
+                            id="shippingCity"
+                            name="city"
+                            autoComplete="address-level2"
+                            value={shippingAddress.city}
+                            onChange={(event) => {
+                              setShippingAddress((current) => ({ ...current, city: event.target.value }));
+                              setMessage('');
+                            }}
+                            required
+                          />
+                        )}
+                        {cityOptionsState.error && <span role="alert">{cityOptionsState.error} Enter your city manually.</span>}
+                      </label>
+                      <label className="shipping-address__field" htmlFor="shippingPostalCode">
+                        POSTAL CODE
+                        <input
+                          id="shippingPostalCode"
+                          name="postalCode"
+                          autoComplete="postal-code"
+                          value={shippingAddress.postalCode}
+                          onChange={(event) => {
+                            setShippingAddress((current) => ({ ...current, postalCode: event.target.value }));
+                            setMessage('');
+                          }}
+                          required
+                        />
+                      </label>
+                    </div>
+                  </section>
+                )}
                 <div className="checkout-total"><span>Total</span><strong>${total.toFixed(2)}</strong></div>
                 <button className="button button--solid checkout-confirm" type="button" onClick={completeDemoOrder}>
                   Proceed to Checkout
@@ -1015,9 +1482,73 @@ function ProductArtwork({ product }) {
   );
 }
 
+function GamePurchaseDialog({ product, onCancel, onConfirm }) {
+  const [selection, setSelection] = useState('digital');
+  const digitalPrice = Number(product.price);
+  const physicalPrice = digitalPrice + physicalCopySurcharge;
+  const options = [
+    { value: 'digital', label: 'Digital version', detail: 'Downloadable game, added to My Games after checkout.', total: digitalPrice },
+    { value: 'physical', label: 'Physical copy', detail: 'Game cartridge with the collector bundle listed below.', total: physicalPrice },
+    { value: 'both', label: 'Both versions', detail: 'Digital game plus the complete physical bundle.', total: digitalPrice + physicalPrice },
+  ];
+
+  return (
+    <div className="game-purchase-backdrop">
+      <section
+        className="game-purchase-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="game-purchase-title"
+        aria-describedby="game-purchase-description"
+      >
+        <button className="game-purchase-dialog__close" type="button" aria-label="Close version chooser" onClick={onCancel}>×</button>
+        <p className="eyebrow">CHOOSE YOUR EDITION</p>
+        <h2 id="game-purchase-title">How would you like to play {product.name}?</h2>
+        <p id="game-purchase-description" className="game-purchase-dialog__description">
+          Digital copies cost ${digitalPrice.toFixed(2)}. Physical copies cost ${physicalPrice.toFixed(2)} and include extra collectibles.
+        </p>
+        <div className="game-purchase-dialog__bundle">
+          <strong>Physical copy includes</strong>
+          <ul aria-label="Physical copy contents">
+            <li>Custom-printed game cartridge</li>
+            <li>Numbered collector label and protective case</li>
+            <li>Foldout game-world poster</li>
+            <li>Printed mini-manual</li>
+            <li>Sticker sheet and collector art card</li>
+          </ul>
+        </div>
+        <fieldset className="game-purchase-options">
+          <legend>Select one option</legend>
+          {options.map((option) => (
+            <label className={`game-purchase-option${selection === option.value ? ' selected' : ''}`} key={option.value}>
+              <input
+                type="radio"
+                name="game-purchase-option"
+                value={option.value}
+                checked={selection === option.value}
+                onChange={() => setSelection(option.value)}
+              />
+              <span className="game-purchase-option__content">
+                <span>{option.label}</span>
+                <small>{option.detail}</small>
+              </span>
+              <strong>${option.total.toFixed(2)}</strong>
+            </label>
+          ))}
+        </fieldset>
+        <div className="game-purchase-dialog__actions">
+          <button className="button button--outline" type="button" onClick={onCancel}>Cancel</button>
+          <button className="button button--solid" type="button" onClick={() => onConfirm(selection)}>Add selected version to cart</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 // Saved products page, with actions for removing items or moving them to cart.
 function WishlistPage({ wishlist, updateWishlist, cart, updateCart, user, wishlistCount }) {
   const [message, setMessage] = useState('');
+  const [purchaseProduct, setPurchaseProduct] = useState(null);
 
   // Removes a product by its stable ID and reports whether storage succeeded.
   function removeFromWishlist(product) {
@@ -1031,16 +1562,27 @@ function WishlistPage({ wishlist, updateWishlist, cart, updateCart, user, wishli
 
   // Adds the saved product to the cart, then removes it from the wishlist.
   function moveToCart(product) {
-    const existing = cart.find((item) => getProductId(item) === getProductId(product));
-    const nextCart = existing
-      ? cart.map((item) => getProductId(item) === getProductId(product) ? { ...item, quantity: item.quantity + 1 } : item)
-      : [...cart, { ...product, quantity: 1 }];
-    if (!updateCart(nextCart)) {
-      setMessage(`Could not add ${product.name} to your cart.`);
+    if (product.gameId) {
+      setPurchaseProduct(product);
       return;
     }
-    if (removeFromWishlist(product)) setMessage(`${product.name} moved to your cart.`);
-    else setMessage(`${product.name} is in your cart, but could not be removed from your wishlist.`);
+    addSelectedProductsToCart([product], product);
+  }
+
+  function addSelectedProductsToCart(products, sourceProduct) {
+    const nextCart = addProductsToCart(cart, products);
+    if (!updateCart(nextCart)) {
+      setMessage(`Could not add ${sourceProduct.name} to your cart.`);
+      return;
+    }
+    if (removeFromWishlist(sourceProduct)) setMessage(`${sourceProduct.name} moved to your cart.`);
+    else setMessage(`${sourceProduct.name} is in your cart, but could not be removed from your wishlist.`);
+  }
+
+  function confirmGamePurchase(selection) {
+    const products = getGamePurchaseProducts(purchaseProduct, selection);
+    addSelectedProductsToCart(products, purchaseProduct);
+    setPurchaseProduct(null);
   }
 
   return (
@@ -1075,6 +1617,13 @@ function WishlistPage({ wishlist, updateWishlist, cart, updateCart, user, wishli
         )}
         <p className="checkout-message" role="status">{message}</p>
       </div>
+      {purchaseProduct && (
+        <GamePurchaseDialog
+          product={purchaseProduct}
+          onCancel={() => setPurchaseProduct(null)}
+          onConfirm={confirmGamePurchase}
+        />
+      )}
     </main>
   );
 }
@@ -1089,25 +1638,47 @@ function Storefront({
 }) {
   const [storeMessage, setStoreMessage] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
+  const [gameSearchQuery, setGameSearchQuery] = useState('');
+  const [purchaseProduct, setPurchaseProduct] = useState(null);
   const ownedGames = user?.ownedGames || [];
+  const searchTerm = gameSearchQuery.trim().toLowerCase();
+  const visibleGames = getCatalogGames().filter((game) => {
+    const matchesCategory = activeCategory === 'All' || game.category === activeCategory;
+    const matchesSearch = !searchTerm
+      || `${game.title} ${game.category} ${game.description}`.toLowerCase().includes(searchTerm);
+    return matchesCategory && matchesSearch;
+  });
 
-  // Adds one item to the cart, increasing quantity when it is already there.
+  // Game purchases first ask which copy format to add; hardware remains a direct add.
   function addToCart(product) {
     if (product.gameId && ownedGames.includes(product.gameId)) {
       setStoreMessage(`${product.name} is already in your game library.`);
       return;
     }
-    const existing = cart.find((item) => item.name === product.name);
-    const nextCart = existing
-      ? cart.map((item) =>
-          item.name === product.name ? { ...item, quantity: item.quantity + 1 } : item,
-        )
-      : [...cart, { ...product, quantity: 1 }];
+    if (product.gameId) {
+      setPurchaseProduct(product);
+      setStoreMessage('');
+      return;
+    }
+    const nextCart = addProductsToCart(cart, [product]);
     if (!updateCart(nextCart)) {
       setStoreMessage('Could not save your cart in this browser.');
       return;
     }
     setStoreMessage(`${product.name} added to your cart.`);
+  }
+
+  function confirmGamePurchase(selection) {
+    const products = getGamePurchaseProducts(purchaseProduct, selection);
+    if (!updateCart(addProductsToCart(cart, products))) {
+      setStoreMessage('Could not save your cart in this browser.');
+      return;
+    }
+    const description = selection === 'both'
+      ? 'digital and physical copies'
+      : `${selection} version`;
+    setStoreMessage(`${purchaseProduct.name} ${description} added to your cart.`);
+    setPurchaseProduct(null);
   }
 
   // Adds or removes one product from the wishlist.
@@ -1165,21 +1736,33 @@ function Storefront({
             </div>
             <p>Play our way, or own it for real. Custom-printed cartridges ship in 5–7 days with a numbered label and protective case.</p>
           </div>
-          <div className="games-nav" aria-label="Filter games by category">
-            {categories.map((category) => (
-              <button
-                className={activeCategory === category ? 'category-button active' : 'category-button'}
-                key={category}
-                type="button"
-                aria-pressed={activeCategory === category}
-                onClick={() => setActiveCategory(category)}
-              >
-                {category}
-              </button>
-            ))}
+          <div className="game-library-controls">
+            <div className="games-nav" aria-label="Filter games by category">
+              {categories.map((category) => (
+                <button
+                  className={activeCategory === category ? 'category-button active' : 'category-button'}
+                  key={category}
+                  type="button"
+                  aria-pressed={activeCategory === category}
+                  onClick={() => setActiveCategory(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+            <label className="game-search">
+              <span className="visually-hidden">Search games</span>
+              <input
+                type="search"
+                aria-label="Search games"
+                placeholder="Search games..."
+                value={gameSearchQuery}
+                onChange={(event) => setGameSearchQuery(event.target.value)}
+              />
+            </label>
           </div>
           <div className="game-grid">
-            {getCatalogGames().filter((game) => activeCategory === 'All' || game.category === activeCategory).map((game) => (
+            {visibleGames.map((game) => (
               <article className="game-card" key={game.id}>
                 <GameArtwork game={game} />
                 <div className="game-card__body">
@@ -1212,6 +1795,9 @@ function Storefront({
               </article>
             ))}
           </div>
+          {visibleGames.length === 0 && (
+            <p className="game-search-empty" role="status">No games found. Try a different search or category.</p>
+          )}
         </section>
 
         <section className="hardware section-shell" id="hardware">
@@ -1253,59 +1839,12 @@ function Storefront({
         </section>
         <p className="store-message" role="status" aria-live="polite">{storeMessage}</p>
 
-        <section className="about-strip section-shell" id="about">
-          <div className="about-description">
-            <p className="eyebrow">SMALL TEAM. BIG PIXELS.</p>
-            <h2>We make games that feel like <span>coming home.</span></h2>
-            <p>Tadpole brings together original arcade-inspired adventures and lovingly rebuilt classics, made to be played, shared, and collected.</p>
-          </div>
-          <div className="about-team">
-            <div className="about-team__heading">
-              <div>
-                <p className="eyebrow">THE PEOPLE BEHIND THE PIXELS</p>
-                <h2>The Tadpole <span>Hall of Fame</span></h2>
-              </div>
-            </div>
-            <p className="about-intro">Meet the team bringing Tadpole to life, from game development to the experience you play.</p>
-            <div className="team-grid">
-              <article className="team-card">
-                <div className="team-card__portrait">
-                  <img src={`${process.env.PUBLIC_URL}/images/team/chrysgel-abesamis.jpg`} alt="Chrysgel Abesamis" loading="lazy" />
-                  <span>01 / TEAM MEMBER</span>
-                </div>
-                <div className="team-card__details">
-                  <h3>Chrysgel Abesamis</h3>
-                  <p>CEO of ARCTOAD / Lead Developer</p>
-                </div>
-              </article>
-              <article className="team-card">
-                <div className="team-card__portrait">
-                  <img src={`${process.env.PUBLIC_URL}/images/team/lioneil-fergus-alarcon.jpg`} alt="Lioneil Fergus Alarcon" loading="lazy" />
-                  <span>02 / TEAM MEMBER</span>
-                </div>
-                <div className="team-card__details">
-                  <h3>Lioneil Fergus Alarcon</h3>
-                  <p>Head of Staff / Frontend Developer</p>
-                </div>
-              </article>
-              <article className="team-card">
-                <div className="team-card__portrait">
-                  <img src={`${process.env.PUBLIC_URL}/images/team/lanily-vacunawa.jpg`} alt="Lanily Vacunawa" loading="lazy" />
-                  <span>03 / TEAM MEMBER</span>
-                </div>
-                <div className="team-card__details">
-                  <h3>Lanily Vacunawa</h3>
-                  <p>Lead Designer / Frontend Developer</p>
-                </div>
-              </article>
-            </div>
-          </div>
-          <section className="careers-callout" aria-labelledby="careers-heading">
-            <p className="eyebrow">YOUR NEXT PLAYER TWO?</p>
-            <h2 id="careers-heading">Build the next level <span>with us.</span></h2>
-            <p>Help us make games, tools, and experiences players love. Find a role that fits your skills and join the Tadpole crew.</p>
-            <a className="button button--solid" href="?careers">Explore Open Roles</a>
-          </section>
+        <section className="careers-callout section-shell" id="careers" aria-labelledby="careers-heading">
+          <p className="eyebrow">PLAYER TWO WANTED · OPEN QUEST</p>
+          <h2 id="careers-heading">Build the next level <span>with us.</span></h2>
+          <p>Find your role, join the Tadpole crew, and help make games players love. Your next great adventure starts here.</p>
+          <a className="button button--solid" href="?careers"><span aria-hidden="true">▶</span> Explore Open Roles</a>
+          <p className="careers-callout__prompt">PRESS START TO APPLY</p>
         </section>
       </main>
       <footer className="site-footer" id="support">
@@ -1313,6 +1852,13 @@ function Storefront({
         <p>Need a hand? <a href="?support">Contact Player Support</a> · <a href="?admin">Staff Portal</a></p>
         <span>© 2024 TADPOLE. INSERT COIN TO CONTINUE.</span>
       </footer>
+      {purchaseProduct && (
+        <GamePurchaseDialog
+          product={purchaseProduct}
+          onCancel={() => setPurchaseProduct(null)}
+          onConfirm={confirmGamePurchase}
+        />
+      )}
     </>
   );
 }
@@ -1332,11 +1878,13 @@ function validJobApplication(application) {
 // Shows available roles and a form for applying to the role selected in the URL.
 function CareersPage({ selectedRoleId }) {
   const [message, setMessage] = useState('');
+  const [notificationAvailable, setNotificationAvailable] = useState(false);
   const selectedRole = jobOpenings.find((role) => role.id === selectedRoleId);
 
   // Validates form fields and saves the application locally for this demo.
   function handleSubmit(event) {
     event.preventDefault();
+    setNotificationAvailable(false);
     if (!selectedRole) {
       setMessage('Choose an open role before submitting an application.');
       return;
@@ -1352,6 +1900,12 @@ function CareersPage({ selectedRoleId }) {
       return;
     }
 
+    const recipientUsername = window.localStorage.getItem(activeUserStorageKey);
+    if (!recipientUsername) {
+      setMessage('Sign in before applying so the demo owner message and staff invitation can reach your Notifications.');
+      return;
+    }
+
     const savedApplications = readStoredList(jobApplicationsStorageKey, validJobApplication);
     if (savedApplications.error) {
       setMessage('Saved applications could not be read, so this application was not submitted.');
@@ -1362,7 +1916,13 @@ function CareersPage({ selectedRoleId }) {
       setMessage('Application inbox data could not be read, so this application was not submitted.');
       return;
     }
+    const savedInvitations = readStoredList(staffInvitationsStorageKey, validStaffInvitation);
+    if (savedInvitations.error) {
+      setMessage('Saved staff invitations could not be read, so this application was not submitted.');
+      return;
+    }
 
+    const submittedAt = new Date().toISOString();
     const application = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       roleId: selectedRole.id,
@@ -1371,11 +1931,26 @@ function CareersPage({ selectedRoleId }) {
       email,
       portfolio,
       coverNote,
-      submittedAt: new Date().toISOString(),
-      status: 'pending',
+      submittedAt,
+      reviewedAt: submittedAt,
+      status: 'accepted',
     };
-
+    const applicationTrack = {
+      applicationId: application.id,
+      username: recipientUsername,
+    };
     try {
+      const invitation = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        applicationId: application.id,
+        code: createAccessCode('STAFF'),
+        createdAt: submittedAt,
+      };
+      const previousValues = [
+        [jobApplicationsStorageKey, window.localStorage.getItem(jobApplicationsStorageKey)],
+        [applicationTracksStorageKey, window.localStorage.getItem(applicationTracksStorageKey)],
+        [staffInvitationsStorageKey, window.localStorage.getItem(staffInvitationsStorageKey)],
+      ];
       window.localStorage.setItem(
         jobApplicationsStorageKey,
         JSON.stringify([application, ...savedApplications.value]),
@@ -1383,16 +1958,33 @@ function CareersPage({ selectedRoleId }) {
       try {
         window.localStorage.setItem(
           applicationTracksStorageKey,
-          JSON.stringify([{ applicationId: application.id }, ...savedTracks.value]),
+          JSON.stringify([applicationTrack, ...savedTracks.value]),
+        );
+        window.localStorage.setItem(
+          staffInvitationsStorageKey,
+          JSON.stringify([invitation, ...savedInvitations.value]),
         );
       } catch (error) {
-        window.localStorage.setItem(jobApplicationsStorageKey, JSON.stringify(savedApplications.value));
+        let rollbackFailed = false;
+        previousValues.forEach(([key, value]) => {
+          try {
+            if (value === null) window.localStorage.removeItem(key);
+            else window.localStorage.setItem(key, value);
+          } catch (rollbackError) {
+            rollbackFailed = true;
+          }
+        });
+        if (rollbackFailed) {
+          setMessage('Could not save the demo application and invitation consistently. Please reload and check your application data.');
+          return;
+        }
         throw error;
       }
-      setMessage(`Your application for ${selectedRole.title} was submitted successfully! We’ll be in touch if you’re selected.`);
+      setMessage(`Application submitted! Your demo owner acceptance message and one-time staff invitation are ready in Notifications.`);
+      setNotificationAvailable(true);
       event.currentTarget.reset();
     } catch (error) {
-      setMessage('Could not save your application in this browser. Please try again.');
+      setMessage(`Could not save your application and demo invitation in this browser. Please try again. ${error.message || ''}`.trim());
     }
   }
 
@@ -1400,7 +1992,6 @@ function CareersPage({ selectedRoleId }) {
     <main className="shopping-page careers-page">
       <header className="careers-header">
         <a className="brand" href="/" aria-label="Tadpole home">TAD<span>POLE</span></a>
-        <a className="button button--outline" href="/">← Back to Store</a>
       </header>
       <div className="shopping-page-content careers-content">
         <div className="careers-hero">
@@ -1408,7 +1999,7 @@ function CareersPage({ selectedRoleId }) {
           <h1>Join the <span>Tadpole crew</span></h1>
           <p>We’re always excited to meet people who care about games, thoughtful design, and welcoming player communities. Explore the sample roles below and find where you could make an impact.</p>
         </div>
-        <p className="careers-demo-note">These are sample role listings for this website demo. Applications are stored only in this browser and are not delivered to a hiring team.</p>
+        <p className="careers-demo-note">These are sample roles for the website demo. When a signed-in player applies, the prototype automatically shows a simulated acceptance message from the owner and creates a demo staff invitation. Applications stay in this browser; no real hiring decision or email is sent. <a href="?auth">Sign in before applying</a> to receive the message in Notifications.</p>
         <section className="careers-list" aria-labelledby="open-roles-heading">
           <div className="section-heading">
             <div><p className="eyebrow">PLAYER ONE, WE NEED YOU</p><h2 id="open-roles-heading">Open Roles</h2></div>
@@ -1441,7 +2032,11 @@ function CareersPage({ selectedRoleId }) {
               <label htmlFor="applicantCoverNote">INTRODUCTION</label>
               <textarea id="applicantCoverNote" name="coverNote" rows="5" maxLength="2000" placeholder="Share relevant experience, projects, or what excites you about this role." required />
               <button className="button button--solid" type="submit">Save Application</button>
-              <p className="job-application__message" role="status" aria-live="polite">{message}</p>
+              <p className="job-application__message" role="status" aria-live="polite">
+                {message}
+                {notificationAvailable && <> <a href="?notifications">View your notification</a></>}
+                {!notificationAvailable && message.startsWith('Sign in before applying') && <> <a href="?auth">Sign in</a></>}
+              </p>
             </form>
           </section>
         )}
@@ -1455,8 +2050,20 @@ function CareersPage({ selectedRoleId }) {
   );
 }
 
-function NotificationsPage({ user, cartCount, wishlistCount }) {
+function NotificationsPage({ user, cartCount, wishlistCount, onNotificationRead }) {
+  const [readError, setReadError] = useState('');
   const notifications = getUserNotifications(user);
+  const readNotificationIds = Array.isArray(user?.readNotificationIds) ? user.readNotificationIds : [];
+
+  function markAsRead(notificationId) {
+    try {
+      onNotificationRead(notificationId);
+      setReadError('');
+    } catch (error) {
+      setReadError(error.message || 'Could not save that notification as read.');
+    }
+  }
+
   return (
     <main className="shopping-page notifications-page">
       <ShopPageHeader cartCount={cartCount} wishlistCount={wishlistCount} user={user} />
@@ -1465,27 +2072,38 @@ function NotificationsPage({ user, cartCount, wishlistCount }) {
           <div><p className="eyebrow">YOUR PLAYER INBOX</p><h1>Notifications</h1></div>
           <p>Order updates and messages from the Tadpole team.</p>
         </div>
+        {readError && <p role="alert">{readError}</p>}
         <section className="notification-list" aria-label="Your notifications">
           {notifications.length ? notifications.map((notification) => (
-            <details className={`notification-card${notification.application?.status === 'accepted' ? ' notification-card--hired' : ''}`} key={notification.id}>
-              <summary>
+            <details
+              className={`notification-card${notification.application?.status === 'accepted' ? ' notification-card--hired' : ''}${readNotificationIds.includes(notification.id) ? '' : ' notification-card--unread'}`}
+              key={notification.id}
+            >
+              <summary onClick={() => markAsRead(notification.id)}>
                 <span className="notification-card__icon" aria-hidden="true">{notification.kind === 'order' ? '▧' : '✦'}</span>
                 <span className="notification-card__heading"><strong>{notification.title}</strong><time>{new Date(notification.date).toLocaleString()}</time></span>
-                <span className="notification-card__open">VIEW</span>
+                <span className="notification-card__open">{readNotificationIds.includes(notification.id) ? 'VIEW' : 'NEW'}</span>
               </summary>
               <div className="notification-card__body">
-                {notification.application?.status === 'accepted' && <p className="notification-ceo-note">A NOTE FROM THE CEO</p>}
+                {notification.application && <p className="notification-demo-result">MESSAGE FROM THE TADPOLE OWNER · DEMO</p>}
                 <p>{notification.message}</p>
                 {notification.application?.status === 'accepted' && notification.invitation && !notification.invitation.usedAt && (
                   <div className="staff-invitation">
                     <p className="eyebrow">YOUR ONE-TIME STAFF INVITATION KEY</p>
                     <code>{notification.invitation.code}</code>
-                    <p>Use this key to create your worker username and password. Keep it private; it can only be used once.</p>
+                    <p>This key works only in this browser and can be used once. Follow these steps to preview staff onboarding:</p>
+                    <ol className="staff-invitation__steps" aria-label="Staff onboarding steps">
+                      <li>Copy the invitation key shown above.</li>
+                      <li>Click <strong>Create Your Staff Account</strong> below.</li>
+                      <li>Paste the key into <strong>Staff Invitation Key</strong> and select <strong>Verify Code</strong>.</li>
+                      <li>Choose your staff login details, then select <strong>Create Staff Account</strong>.</li>
+                      <li>You’ll enter the staff console. To revisit it, choose <strong>Staff Portal</strong> in the page footer and sign in with your staff credentials.</li>
+                    </ol>
                     <a className="button button--solid" href="?admin&join">Create Your Staff Account</a>
                   </div>
                 )}
                 {notification.application?.status === 'accepted' && notification.invitation?.usedAt && (
-                  <p className="notification-used">Your staff account has been created. <a href="?admin">Go to Staff Sign In →</a></p>
+                  <p className="notification-used">Your staff account has been created and you’re signed in. For future visits, choose Staff Portal in the page footer and use your staff credentials. <a href="?admin">Go to Staff Sign In →</a></p>
                 )}
               </div>
             </details>
@@ -1537,7 +2155,7 @@ function SupportPage({ user }) {
   }
   return (
     <main className="shopping-page">
-      <header className="careers-header"><a className="brand" href="/">TAD<span>POLE</span></a><a className="button button--outline" href="/">← Back to Store</a></header>
+      <header className="careers-header"><a className="brand" href="/">TAD<span>POLE</span></a></header>
       <div className="shopping-page-content support-page">
         <p className="eyebrow">PLAYER SUPPORT</p>
         <h1>How can we help?</h1>
@@ -1615,9 +2233,11 @@ function ProfilePage({ user, onUserChange, onSignOut }) {
       <header className="site-header profile-page-header">
         <a className="brand" href="/" aria-label="Tadpole home">TAD<span>POLE</span></a>
         <div className="profile-header-actions">
-          <span className="profile-account-name">{user.username}</span>
+          <div className="profile-account-name" aria-label={`Player ID: ${user.username}`}>
+            <span className="profile-account-name__label">PLAYER ID</span>
+            <strong className="profile-account-name__username">{user.username}</strong>
+          </div>
           <button className="button button--outline" type="button" onClick={onSignOut}>Sign Out</button>
-          <a className="button button--outline" href="/">← Back to Store</a>
         </div>
       </header>
       <main className="profile-page-content">
@@ -2133,6 +2753,7 @@ function AdminPage() {
     ['comments', 'Comments & Reviews'],
     ['reports', 'Player Reports'],
     ['orders', 'Orders & Transactions'],
+    ['revenue', 'Revenue Monitor'],
     ['customers', 'Customers'],
     ['applications', 'Job Applications'],
   ];
@@ -2284,7 +2905,7 @@ function AdminPage() {
       <main className="admin-login-page">
         <header className="careers-header"><a className="brand" href="/">TAD<span>POLE</span></a><span className="admin-brand__label">ADMIN PANEL</span></header>
         <section className="admin-login-panel">
-          <p className="eyebrow">EMPLOYEE ONBOARDING</p>
+          <p className="eyebrow">STAFF ONBOARDING · PROTOTYPE</p>
           {!verifiedCode ? (
             <>
               <h1>Enter your invitation key</h1>
@@ -2298,7 +2919,7 @@ function AdminPage() {
             </>
           ) : (
             <>
-              <h1>Create your worker account</h1>
+              <h1>Create your staff account</h1>
               <p>Your invitation is verified. Choose the username and password you’ll use for the staff portal.</p>
               <form key="staff-account-creation" className="admin-form" autoComplete="off" onSubmit={redeemInvitation}>
                 <label htmlFor="workerUsername">WORKER USERNAME</label>
@@ -2357,7 +2978,73 @@ function AdminPage() {
   );
 }
 
+const revenuePeriodOptions = [
+  ['last-7-days', 'Last 7 days'],
+  ['last-30-days', 'Last 30 days'],
+  ['last-3-months', 'Last 3 months'],
+  ['last-6-months', 'Last 6 months'],
+  ['last-12-months', 'Last 12 months'],
+  ['this-month', 'This month'],
+  ['last-month', 'Last month'],
+  ['this-year', 'This year'],
+  ['last-year', 'Last year'],
+];
+
+function isOrderInRevenuePeriod(order, period, now) {
+  if (period === 'all') return true;
+  const timestamp = Date.parse(order.createdAt);
+  if (!Number.isFinite(timestamp)) return false;
+  const orderDate = new Date(timestamp);
+  if (/^\d{4}$/.test(period)) return orderDate.getFullYear() === Number(period);
+
+  let start;
+  let end = now.getTime();
+  const subtractMonths = (count) => {
+    const date = new Date(now);
+    const day = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - count);
+    date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
+    return date.getTime();
+  };
+  switch (period) {
+    case 'last-7-days':
+      start = now.getTime() - (7 * 24 * 60 * 60 * 1000);
+      break;
+    case 'last-30-days':
+      start = now.getTime() - (30 * 24 * 60 * 60 * 1000);
+      break;
+    case 'last-3-months':
+      start = subtractMonths(3);
+      break;
+    case 'last-6-months':
+      start = subtractMonths(6);
+      break;
+    case 'last-12-months':
+      start = subtractMonths(12);
+      break;
+    case 'this-month':
+      start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      break;
+    case 'last-month':
+      start = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+      end = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      break;
+    case 'this-year':
+      start = new Date(now.getFullYear(), 0, 1).getTime();
+      break;
+    case 'last-year':
+      start = new Date(now.getFullYear() - 1, 0, 1).getTime();
+      end = new Date(now.getFullYear(), 0, 1).getTime();
+      break;
+    default:
+      return false;
+  }
+  return timestamp >= start && timestamp < end;
+}
+
 function AdminDashboard({ staff, sections, section, setSection, message, setMessage, refresh, onReload, onSignOut }) {
+  const [revenuePeriod, setRevenuePeriod] = useState('last-30-days');
   const applications = readStoredList(jobApplicationsStorageKey, validJobApplication);
   const orders = readStoredList(ordersStorageKey, validOrder);
   const reports = readStoredList(reportsStorageKey, validPlayerReport);
@@ -2372,12 +3059,77 @@ function AdminDashboard({ staff, sections, section, setSection, message, setMess
     customerError = error.message || 'Could not load player accounts.';
   }
   const pending = applications.value.filter((item) => !item.status || item.status === 'pending');
+  const catalogGames = getCatalogGames(true);
+  const now = new Date();
+  const getOrderYear = (order) => {
+    const timestamp = Date.parse(order.createdAt);
+    return Number.isFinite(timestamp) ? new Date(timestamp).getFullYear() : null;
+  };
+  const revenueYears = [...new Set([
+    now.getFullYear(),
+    ...orders.value.map(getOrderYear).filter((year) => year !== null),
+  ])].sort((first, second) => second - first);
+  const selectedPeriodLabel = revenuePeriodOptions.find(([value]) => value === revenuePeriod)?.[1] || revenuePeriod;
+  const selectedPeriodOrders = orders.value.filter((order) => isOrderInRevenuePeriod(order, revenuePeriod, now));
+  const allTimeRevenue = orders.value.reduce((total, order) => total + Number(order.total), 0);
+  const selectedPeriodRevenue = selectedPeriodOrders.reduce((total, order) => total + Number(order.total), 0);
+  const averageOrderValue = selectedPeriodOrders.length ? selectedPeriodRevenue / selectedPeriodOrders.length : 0;
+  const unitsSold = selectedPeriodOrders.reduce((total, order) => (
+    total + order.items.reduce((itemTotal, item) => itemTotal + Number(item.quantity), 0)
+  ), 0);
+  const revenueByYear = orders.value.reduce((totals, order) => {
+    const year = getOrderYear(order);
+    if (year === null) return totals;
+    const entry = totals.find((item) => item.year === year);
+    if (entry) {
+      entry.revenue += Number(order.total);
+      entry.orders += 1;
+    } else {
+      totals.push({ year, revenue: Number(order.total), orders: 1 });
+    }
+    return totals;
+  }, []).sort((first, second) => first.year - second.year);
+  const maxYearRevenue = Math.max(...revenueByYear.map((item) => item.revenue), 0);
+  const developerSales = selectedPeriodOrders.reduce((sales, order) => {
+    order.items.forEach((item) => {
+      const game = catalogGames.find((entry) => (
+        item.gameId ? entry.id === item.gameId : entry.title === item.name
+      ));
+      if (!item.gameId && !game) return;
+      const developer = item.developer || game?.developer || 'Tadpole Studio';
+      const existing = sales.find((entry) => entry.developer === developer);
+      const itemRevenue = Number(item.price) * Number(item.quantity);
+      if (existing) {
+        existing.revenue += itemRevenue;
+        existing.units += Number(item.quantity);
+        if (!existing.games.includes(item.name)) existing.games.push(item.name);
+      } else {
+        sales.push({ developer, revenue: itemRevenue, units: Number(item.quantity), games: [item.name] });
+      }
+    });
+    return sales;
+  }, []).sort((first, second) => second.revenue - first.revenue);
+  const categorySales = selectedPeriodOrders.reduce((sales, order) => {
+    order.items.forEach((item) => {
+      const category = item.category || 'Other';
+      const existing = sales.find((entry) => entry.category === category);
+      const itemRevenue = Number(item.price) * Number(item.quantity);
+      if (existing) {
+        existing.revenue += itemRevenue;
+        existing.units += Number(item.quantity);
+      } else {
+        sales.push({ category, revenue: itemRevenue, units: Number(item.quantity) });
+      }
+    });
+    return sales;
+  }, []).sort((first, second) => second.revenue - first.revenue);
   const counts = {
     overview: orders.value.length + reports.value.filter((item) => item.status !== 'resolved').length + pending.length,
     games: uploaded.value.filter((item) => item.status === 'published').length,
     comments: comments.length + reviews.length,
     reports: reports.value.filter((item) => item.status !== 'resolved').length,
     orders: orders.value.length,
+    revenue: orders.value.length,
     customers: customers.length,
     applications: pending.length,
   };
@@ -2443,12 +3195,13 @@ function AdminDashboard({ staff, sections, section, setSection, message, setMess
     const form = event.currentTarget;
     const data = new FormData(form);
     const title = String(data.get('title') || '').trim();
+    const developer = String(data.get('developer') || '').trim();
     const category = String(data.get('category') || '').trim();
     const description = String(data.get('description') || '').trim();
     const price = Number(data.get('price'));
     const year = Number(data.get('year'));
-    if (!title || !category || !description || !Number.isFinite(price) || price < 0 || !Number.isInteger(year)) {
-      setMessage('Enter a title, category, valid price, year, and description.');
+    if (!title || !developer || !category || !description || !Number.isFinite(price) || price < 0 || !Number.isInteger(year)) {
+      setMessage('Enter a title, developer, category, valid price, year, and description.');
       return;
     }
     if (getCatalogGames(true).some((game) => game.title.toLowerCase() === title.toLowerCase())) {
@@ -2456,7 +3209,7 @@ function AdminDashboard({ staff, sections, section, setSection, message, setMess
       return;
     }
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'game';
-    const game = { id: `uploaded-${slug}-${Date.now().toString(36)}`, title, category, description, price, year, artwork: 'raider', symbol: title.slice(0, 2).toUpperCase(), status: 'published', uploadedBy: staff.username, uploadedAt: new Date().toISOString() };
+    const game = { id: `uploaded-${slug}-${Date.now().toString(36)}`, title, developer, category, description, price, year, artwork: 'raider', symbol: title.slice(0, 2).toUpperCase(), status: 'published', uploadedBy: staff.username, uploadedAt: new Date().toISOString() };
     persistList(catalogStorageKey, [game, ...uploaded.value], `${title} is published in the storefront.`);
     form.reset();
   }
@@ -2493,6 +3246,7 @@ function AdminDashboard({ staff, sections, section, setSection, message, setMess
               <form className="admin-card admin-form" onSubmit={uploadGame}>
                 <div className="admin-card__heading"><h2>Upload a game</h2></div>
                 <label htmlFor="uploadTitle">GAME TITLE</label><input id="uploadTitle" name="title" required />
+                <label htmlFor="uploadDeveloper">DEVELOPER</label><input id="uploadDeveloper" name="developer" required />
                 <label htmlFor="uploadCategory">CATEGORY</label><select id="uploadCategory" name="category" required defaultValue="Platformer">{categories.filter((item) => item !== 'All').map((item) => <option key={item}>{item}</option>)}</select>
                 <label htmlFor="uploadPrice">PRICE (USD)</label><input id="uploadPrice" name="price" type="number" min="0" step="0.01" required />
                 <label htmlFor="uploadYear">RELEASE YEAR</label><input id="uploadYear" name="year" type="number" min="1970" max="2100" required />
@@ -2511,13 +3265,93 @@ function AdminDashboard({ staff, sections, section, setSection, message, setMess
             {reports.error ? <p role="alert">{reports.error}</p> : reports.value.length ? <div className="admin-list">{reports.value.map((report) => <div key={report.id}><strong>{report.category} · {report.name}</strong><span>{report.email} — {report.details}</span><span>Status: {report.status.replace('_', ' ')}</span><div className="admin-actions"><button className="button button--outline" type="button" onClick={() => updateReport(report, 'in_review')}>In Review</button><button className="button button--outline" type="button" onClick={() => updateReport(report, 'resolved')}>Resolve</button></div></div>)}</div> : <p className="admin-empty">No player reports have been submitted.</p>}
           </article>}
           {section === 'orders' && <article className="admin-card"><div className="admin-card__heading"><h2>Orders & transactions</h2><span>{orders.value.length} ORDERS</span></div>
-            {orders.value.length ? <div className="admin-list">{orders.value.map((order) => <div key={order.id}><strong>#{order.id.slice(-8)} · {order.username}</strong><span>{order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}</span><span>${Number(order.total).toFixed(2)} · ${order.paymentMethod} · Demo only</span><time>{new Date(order.createdAt).toLocaleString()}</time></div>)}</div> : <p className="admin-empty">Completed demo checkouts will appear here.</p>}
+            {orders.value.length ? <div className="admin-list">{orders.value.map((order) => <div key={order.id}><strong>#{order.id.slice(-8)} · {order.username}</strong><span>{order.items.map((item) => `${item.name}${item.copyFormat ? ` (${item.copyFormat === 'physical' ? 'physical copy' : 'digital version'})` : ''} × ${item.quantity}`).join(', ')}</span><span>$${Number(order.total).toFixed(2)} · ${order.paymentMethod} · Demo only</span><time>{new Date(order.createdAt).toLocaleString()}</time></div>)}</div> : <p className="admin-empty">Completed demo checkouts will appear here.</p>}
           </article>}
+          {section === 'revenue' && (orders.error ? (
+            <article className="admin-card"><p role="alert">Saved order data could not be loaded, so revenue metrics are unavailable.</p></article>
+          ) : (
+            <>
+              <div className="revenue-controls">
+                <label htmlFor="revenuePeriod">Date range</label>
+                <select id="revenuePeriod" value={revenuePeriod} onChange={(event) => setRevenuePeriod(event.target.value)}>
+                  <optgroup label="Recent periods">
+                    {revenuePeriodOptions.slice(0, 5).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </optgroup>
+                  <optgroup label="Calendar periods">
+                    {revenuePeriodOptions.slice(5).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </optgroup>
+                  <optgroup label="Calendar years">
+                    {revenueYears.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </optgroup>
+                  <option value="all">All time</option>
+                </select>
+                <p>Demo sales from completed checkouts only. No real payments are processed.</p>
+              </div>
+              <div className="revenue-stat-grid">
+                <article><span>Lifetime gross sales</span><strong>${allTimeRevenue.toFixed(2)}</strong></article>
+                <article><span>Selected-period gross sales</span><strong>${selectedPeriodRevenue.toFixed(2)}</strong></article>
+                <article><span>Completed orders</span><strong>{selectedPeriodOrders.length}</strong></article>
+                <article><span>Average order value</span><strong>${averageOrderValue.toFixed(2)}</strong></article>
+                <article><span>Items sold</span><strong>{unitsSold}</strong></article>
+              </div>
+              <article className="admin-card">
+                <div className="admin-card__heading"><h2>Yearly gross sales</h2><span>{revenueByYear.length} YEARS</span></div>
+                {revenueByYear.length ? (
+                  <ul className="revenue-year-list">
+                    {revenueByYear.map((entry) => (
+                      <li key={entry.year}>
+                        <strong>{entry.year}</strong>
+                        <span className="revenue-bar"><span style={{ width: `${maxYearRevenue ? (entry.revenue / maxYearRevenue) * 100 : 0}%` }} /></span>
+                        <span>${entry.revenue.toFixed(2)} · {entry.orders} {entry.orders === 1 ? 'order' : 'orders'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="admin-empty">Completed demo sales will appear here by year.</p>}
+              </article>
+              <article className="admin-card">
+                <div className="admin-card__heading"><h2>Developer sales</h2><span>{selectedPeriodLabel.toUpperCase()}</span></div>
+                <p className="revenue-note">Gross sales are attributed to each game’s assigned developer. Payouts, expenses, taxes, and net profit are not calculated.</p>
+                {developerSales.length ? (
+                  <div className="revenue-table-wrap">
+                    <table className="revenue-table" aria-label="Developer sales">
+                      <thead><tr><th>Developer</th><th>Games</th><th>Units sold</th><th>Gross sales</th></tr></thead>
+                      <tbody>{developerSales.map((entry) => (
+                        <tr key={entry.developer}>
+                          <th scope="row">{entry.developer}</th>
+                          <td>{entry.games.join(', ')}</td>
+                          <td>{entry.units}</td>
+                          <td>${entry.revenue.toFixed(2)}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <p className="admin-empty">No game sales for this period.</p>}
+              </article>
+              <article className="admin-card">
+                <div className="admin-card__heading"><h2>Company sales by category</h2><span>{selectedPeriodLabel.toUpperCase()}</span></div>
+                {categorySales.length ? (
+                  <div className="revenue-table-wrap">
+                    <table className="revenue-table" aria-label="Company sales by category">
+                      <thead><tr><th>Category</th><th>Units sold</th><th>Gross sales</th></tr></thead>
+                      <tbody>{categorySales.map((entry) => (
+                        <tr key={entry.category}>
+                          <th scope="row">{entry.category}</th>
+                          <td>{entry.units}</td>
+                          <td>${entry.revenue.toFixed(2)}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <p className="admin-empty">No company sales for this period.</p>}
+              </article>
+            </>
+          ))}
           {section === 'customers' && <article className="admin-card"><div className="admin-card__heading"><h2>Customers</h2><span>{customers.length} PLAYERS</span></div>
             {customerError ? <p role="alert">{customerError}</p> : customers.length ? <div className="admin-list">{customers.map((account) => <div key={account.key}><strong>{account.profile.name || account.username}</strong><span>@{account.username} · {(account.ownedGames || []).length} games · {(account.badges || []).length} badges</span></div>)}</div> : <p className="admin-empty">No player accounts have been created in this browser.</p>}
           </article>}
           {section === 'applications' && <article className="admin-card"><div className="admin-card__heading"><h2>Job applications</h2><span>{applications.value.length} APPLICATIONS</span></div>
-            {applications.value.length ? <div className="admin-list">{applications.value.map((application) => <div key={application.id}><strong>{application.name} · {application.roleTitle || application.roleId}</strong><span>{application.email} · {application.coverNote}</span>{application.portfolio && <a href={application.portfolio} target="_blank" rel="noreferrer">Portfolio</a>}<span>Status: {application.status || 'pending'}</span>{(!application.status || application.status === 'pending') && <div className="admin-actions"><button className="button button--solid" type="button" onClick={() => reviewApplication(application, 'accepted')}>Accept & Send Hiring Notification</button><button className="button button--outline" type="button" onClick={() => reviewApplication(application, 'rejected')}>Decline</button></div>}</div>)}</div> : <p className="admin-empty">No job applications have been submitted.</p>}
+            <div className="admin-demo-warning"><strong>Prototype test</strong><span>These controls simulate an application result in this browser. No real hiring decision is made and no external notification is sent.</span></div>
+            {applications.value.length ? <div className="admin-list">{applications.value.map((application) => <div key={application.id}><strong>{application.name} · {application.roleTitle || application.roleId}</strong><span>{application.email} · {application.coverNote}</span>{application.portfolio && <a href={application.portfolio} target="_blank" rel="noreferrer">Portfolio</a>}<span>Status: {application.status || 'pending'}</span>{(!application.status || application.status === 'pending') && <div className="admin-actions"><button className="button button--solid" type="button" onClick={() => reviewApplication(application, 'accepted')}>Simulate Acceptance (Demo)</button><button className="button button--outline" type="button" onClick={() => reviewApplication(application, 'rejected')}>Simulate Decline (Demo)</button></div>}</div>)}</div> : <p className="admin-empty">No job applications have been submitted.</p>}
           </article>}
         </section>
       </div>
@@ -2574,6 +3408,10 @@ function App() {
     setAuthState({
       user: {
         username: account.username,
+        createdAt: account.createdAt,
+        readNotificationIds: Array.isArray(account.readNotificationIds)
+          ? account.readNotificationIds.filter((id) => typeof id === 'string')
+          : [],
         profile: readAccountProfile(account.profile),
         ownedGames: Array.isArray(account.ownedGames) ? account.ownedGames.filter(validOwnedGame) : [],
         badges: Array.isArray(account.badges) ? account.badges.filter(validBadge) : [],
@@ -2598,6 +3436,31 @@ function App() {
     });
   }
 
+  function handleNotificationRead(notificationId) {
+    if (!user || !notificationId) return;
+    const accountKey = getAccountKey(user.username);
+    const account = readAccounts()[accountKey];
+    if (!account || typeof account !== 'object') {
+      throw new Error('Your account could not be loaded, so this notification was not marked as read.');
+    }
+    const readNotificationIds = Array.isArray(account.readNotificationIds)
+      ? account.readNotificationIds.filter((id) => typeof id === 'string')
+      : [];
+    if (readNotificationIds.includes(notificationId)) return;
+
+    const updatedAccount = {
+      ...account,
+      readNotificationIds: [...readNotificationIds, notificationId],
+    };
+    saveAccount(updatedAccount);
+    setAuthState((current) => ({
+      ...current,
+      user: current.user && getAccountKey(current.user.username) === accountKey
+        ? { ...current.user, readNotificationIds: updatedAccount.readNotificationIds }
+        : current.user,
+    }));
+  }
+
   // Clears the active browser session and returns the player to the storefront.
   function handleSignOut() {
     window.localStorage.removeItem(activeUserStorageKey);
@@ -2609,11 +3472,20 @@ function App() {
   if (page.has('admin')) {
     return <AdminPage />;
   }
+  if (page.has('about')) {
+    return (
+      <AboutPage
+        cartCount={cart.reduce((total, item) => total + item.quantity, 0)}
+        wishlistCount={wishlist.length}
+        user={user}
+      />
+    );
+  }
   if (page.has('support')) {
     return <SupportPage user={user} />;
   }
   if (page.has('notifications')) {
-    return <NotificationsPage user={user} cartCount={cart.reduce((total, item) => total + item.quantity, 0)} wishlistCount={wishlist.length} />;
+    return <NotificationsPage user={user} cartCount={cart.reduce((total, item) => total + item.quantity, 0)} wishlistCount={wishlist.length} onNotificationRead={handleNotificationRead} />;
   }
   if (page.has('careers')) {
     return <CareersPage selectedRoleId={page.get('role')} />;
